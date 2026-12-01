@@ -24,6 +24,13 @@ Notable changes to Warm-up: the engine (`warmup.mjs` and its modules) and the me
 - `scripts/repin-router.sh` re-pins codex-router after it updates itself; it stops on a changed pinned file unless given a review note.
 - The repo pins codex-router 85491891, the revision reviewed on 26 Nov.
 
+### App 0.7.11
+
+- Last 7 days and the weekly report mark a retried time by the retry's result, so a retry that confirmed no longer shows "Had problems".
+- A time's details add one line for its later retry: when it was due and how it ended, or why it did not run.
+- `test/run.mjs` gives the whole engine suite 300 s instead of 120 s.
+- `scripts/repin-router.sh --self-test` also checks a `config.json` that names a missing or a relative codex-router folder (16 checks).
+
 ### App 0.7.10
 
 - Before the start day, the "Did it help?" headline reads "Not counting yet." instead of "No warm-up with usage data seen yet."

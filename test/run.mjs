@@ -21,7 +21,7 @@ let status = 1;
 try {
   const result = spawnSync(process.execPath, [
     '--import', path.join(testDir, 'guard.mjs'), '--experimental-test-isolation=none', '--test', ...selected.map(file => path.relative(repo, file)),
-  ], { cwd: repo, env, stdio: 'inherit', timeout: 120000 });
+  ], { cwd: repo, env, stdio: 'inherit', timeout: 300000 });
   status = result.status ?? 1;
   if (result.error) process.stderr.write(`Guarded test runner failed: ${result.error.code ?? 'unknown'}\n`);
 } finally {

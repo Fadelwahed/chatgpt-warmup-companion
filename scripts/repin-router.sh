@@ -312,6 +312,18 @@ process.exit(ok ? 0 : 1);' "$stubdir/candidate.json" "$1" "$2" "$router"
   no_source="could not read codex-router's folder from $root/config.json."
   check "l: a config.json without the router folder stops" eval '[ "$rc" = 1 ] && has "$out" "$no_source" && no_calls'
 
+  # (m) A config.json naming a folder that does not exist stops before any engine call.
+  printf '{"paths":{"sourceRoot":"%s/missing"}}\n' "$tmp" > "$root/config.json"
+  run on
+  cp "$tmp/config.json" "$root/config.json"
+  check "m: a missing router folder stops" eval '[ "$rc" = 1 ] && has "$out" "codex-router not found at $tmp/missing (the folder the engine'"'"'s config names)." && no_calls'
+
+  # (n) A config.json naming a relative path stops before any engine call.
+  printf '{"paths":{"sourceRoot":"relative/router"}}\n' > "$root/config.json"
+  run on
+  cp "$tmp/config.json" "$root/config.json"
+  check "n: a relative router folder stops" eval '[ "$rc" = 1 ] && has "$out" "$no_source" && no_calls'
+
   # (b) A commit touching only an unpinned file.
   printf 'unpinned, edited\n' > "$router/README.md"
   tgit commit -q -am "unpinned only"

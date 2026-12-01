@@ -1529,6 +1529,7 @@ private struct SlotDetail: View {
                         if let admission = e.admission, admission != e.logicalTime {
                             LabeledContent("Ran at", value: admission)
                         }
+                        if let line = RetryText.line(e.retry, zone: result.zone) { Text(line).font(.callout) }
                         if let missed = e.notAdmitted {
                             LabeledContent("Reason", value: Wording.reason(missed.cause))
                             // What happened, whether it still applies, what to do; the sleep note keeps its symbol.

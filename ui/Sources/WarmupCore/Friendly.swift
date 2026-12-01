@@ -256,6 +256,39 @@ public enum ClockTime {
     }
 }
 
+/// The slot detail's line for engine 1.3's one later retry: "Retried at 08:10: confirmed."
+public enum RetryText {
+    public static func line(_ retry: SlotRetry?, zone: String) -> String? {
+        guard let retry else { return nil }
+        let timeZone = TimeZone(identifier: zone) ?? .current
+        let time = ClockTime.string(from: Date(timeIntervalSince1970: Double(retry.at) / 1000), zone: timeZone)
+        switch retry.state {
+        case "pending": return "Retry at \(time)."
+        case "ran":
+            // The retry batch's own outcome: "partial" means not every account succeeded, possibly none
+            // (runtime.mjs run outcome); no outcome means it was marked ran but its result was never stored.
+            switch retry.outcome {
+            case "success": return "Retried at \(time): confirmed."
+            case "partial": return "Retried at \(time): not every account confirmed."
+            case nil: return "Retried at \(time): no result recorded yet."
+            default: return "Retried at \(time): did not go through."
+            }
+        case "dropped": return "Retry at \(time) did not run: \(self.dropped(retry.dropped))."
+        default: return nil
+        }
+    }
+
+    static func dropped(_ code: String?) -> String {
+        switch code {
+        case "retry_window_passed": "the Mac was not awake in time"
+        case "retry_gate_schedule_disabled": "scheduling was paused"
+        case "retry_gate_manual_since": "a manual warm-up had already gone out"
+        case "retry_superseded": "a later warm-up took its place"
+        default: "a safety check stopped it"
+        }
+    }
+}
+
 /// One status phrase per account row, so three code columns become one answer: can it warm up?
 public enum AccountText {
     /// Said for a block reason that is not a known code, so no engine text reaches the screen or the CLI.

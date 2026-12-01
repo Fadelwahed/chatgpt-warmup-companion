@@ -260,6 +260,16 @@ public struct SlotExplanation: Decodable, Sendable, Equatable {
     public let heartbeat: Heartbeat
     public let windowEffect: String
     public let retentionDays: Int
+    /// Engine 1.3: the slot's later retry, or nil (none, or an older engine).
+    public let retry: SlotRetry?
+}
+
+/// Engine 1.3 `explanation.retry`: when the retry was due (epoch milliseconds) and how it ended.
+public struct SlotRetry: Decodable, Sendable, Equatable {
+    public let at: Int
+    public let state: String
+    public let outcome: String?
+    public let dropped: String?
 }
 
 public struct SlotExplanationResult: Decodable, Sendable, Equatable {
@@ -295,6 +305,8 @@ public struct HistoryEntry: Decodable, Sendable, Equatable {
     public let dispatched: Bool?
     /// Engine 1.2: the final outcome of the scheduled batch this row belongs to.
     public var batchOutcome: String? = nil
+    /// Engine 1.3: true on the rows of a slot's one later retry.
+    public var retry: Bool? = nil
 }
 
 public struct BlockedSlot: Decodable, Sendable, Equatable {

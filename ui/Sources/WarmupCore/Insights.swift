@@ -242,7 +242,16 @@ public enum WeekSummary {
                         .prefix(10).description, default: 0] += 1
             }
         }
-        for (slot, rows) in bySlot { marks[slot] = self.mark(rows) }
+        for (slot, rows) in bySlot {
+            // Engine 1.3: a retried account's earlier rows give way to its retry row, so the slot is
+            // marked by the retry's result. Rows without an account are kept.
+            let retried = Set(rows.filter { $0.retry == true }.compactMap(\.enrollmentId))
+            marks[slot] = self.mark(
+                rows.filter { row in
+                    guard let id = row.enrollmentId, retried.contains(id) else { return true }
+                    return row.retry == true
+                })
+        }
         var partial: Set<String> = []
         if truncated,
             let oldest = history.filter({ $0.mode == "scheduled" }).min(by: { ($0.at ?? 0) < ($1.at ?? 0) })?.slot

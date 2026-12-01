@@ -4,6 +4,14 @@ Notable changes to Warm-up: the engine (`warmup.mjs` and its modules) and the me
 
 ## Unreleased
 
+### Engine 1.3.0-offline
+
+- `history` rows carry the stored `usage` (both windows and `observedAt`) when it is complete and in range; skipped rows never do (feature `history_usage`).
+- `status.next.occurrence` is 1 or 2 when the next admission is a local minute that happens twice in a fall-back hour, and absent otherwise.
+- `history --limit N` returns up to N rows, 1 to 500 (default 50); any other value is refused with `bad_limit`.
+- `lastSlotOutcome.admission` (and the slot explanation's `claim.admission`) give the minute the batch was admitted, so a moved slot can be named after its date leaves the projection (feature `outcome_admission`).
+- A scheduled batch whose sends failed on the network before anything was sent (`transport_before_send`, `dispatched: false`) books one later retry for those accounts 10 minutes after the admission, runnable for 20 minutes under every normal batch gate, once only and never for manual runs; an account that sent anything after its failed row (a manual run included) is left out, and with none left the retry is dropped as `retry_gate_manual_since`; it is kept inside the slot claim, so engine 1.2.6 still loads the state (`status.retryPending`, `retry` in `schedule inspect --slot`, `retry: true` history rows).
+
 - Engine 1.2.6-offline: `schedule inspect --days N` projects up to 28 days (1 to 28); plain `schedule inspect`, previews and `status` keep 7.
 - Engine 1.2.5-offline: a batch holds `caffeinate -s -i` instead of `-i`, which asks macOS to keep the Mac awake on the charger; nothing changes on battery. Whether it carries a lid-closed batch is not yet checked.
 - Engine 1.2.4-offline: a scheduled send that fails on DNS or the network before anything is sent is retried up to twice; the Mac is kept awake while a batch runs.

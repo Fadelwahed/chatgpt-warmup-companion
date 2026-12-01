@@ -1221,14 +1221,27 @@ function slotReserved(state, slot, enrollmentId) {
     return Array.isArray(tuple) && tuple[0] === slot && (tuple[1] === enrollmentId || record.enrollmentId === enrollmentId);
   });
 }
-function capReached(state, enrollmentId, zone, now) {
+// The slot reservation a retry batch may send under again: the account's only one for the slot, resolved,
+// and its last scheduled row for the slot proves the send failed before anything left (1.3.0).
+function retryReservation(state, slot, e) {
+  const key = JSON.stringify([slot, e.enrollmentId, e.identity.accountId, e.identity.userId]);
+  const record = state.reservations[key];
+  if (record?.resolved !== true || record.enrollmentId !== e.enrollmentId || !validReservationId(record.reservationId)) return null;
+  const others = Object.fromEntries(Object.entries(state.reservations).filter(([other]) => other !== key));
+  if (slotReserved({ reservations: others }, slot, e.enrollmentId)) return null;
+  const last = state.history.findLast(row => plain(row) && row.mode === 'scheduled' && row.slot === slot && row.enrollmentId === e.enrollmentId);
+  return last?.reservationId === record.reservationId && last.skipped !== true && last.outcome === 'blocked' &&
+    last.reason === 'transport_before_send' && last.dispatched === false ? key : null;
+}
+// `reused` is the reservation a retry batch overwrites (1.3.0): it is the same possible send, counted once.
+function capReached(state, enrollmentId, zone, now, reused = null) {
   const cap = state.caps?.[enrollmentId];
   if (!cap) return false;
   const today = localDate(localParts(now, zone));
   let used = 0;
   for (const [key, record] of Object.entries(state.reservations)) {
     if (!validReservationKey(key, record)) return true;  // cannot be classified: fail closed
-    if (key.startsWith('manual:') || record.enrollmentId !== enrollmentId) continue;
+    if (key.startsWith('manual:') || record.enrollmentId !== enrollmentId || key === reused) continue;
     if (localDate(localParts(record.at, zone)) === today) used++;
   }
   return used >= cap;
@@ -1236,7 +1249,7 @@ function capReached(state, enrollmentId, zone, now) {
 
 // Additive contract the native app checks before enabling any control. Bump `version` only
 // for an incompatible change; add a feature name when a new command shape becomes available.
-export const UI_CAPABILITY = Object.freeze({ version: 1, features: Object.freeze(['expected_installation_id', 'expected_revision', 'expected_local_date', 'schedule_inspect', 'schedule_weekdays', 'slot_explanation', 'scoped_slot_overlap', 'work_lock_status', 'usage_windows', 'schedule_vacations', 'scheduled_accounts', 'schedule_undo', 'daily_caps']) });
+export const UI_CAPABILITY = Object.freeze({ version: 1, features: Object.freeze(['expected_installation_id', 'expected_revision', 'expected_local_date', 'schedule_inspect', 'schedule_weekdays', 'slot_explanation', 'scoped_slot_overlap', 'work_lock_status', 'usage_windows', 'schedule_vacations', 'scheduled_accounts', 'schedule_undo', 'daily_caps', 'history_usage', 'outcome_admission']) });
 const PROJECTION_DAYS = 7;
 // `schedule inspect --days N` may project up to 4 weeks; every other projection keeps PROJECTION_DAYS.
 export const MAX_PROJECTION_DAYS = 28;
@@ -1370,10 +1383,17 @@ function slotExplanation(data, schedule, slot, now) {
     observedAfterAdmission: firstAt === null || !Number.isFinite(state.lastTick) ? null : state.lastTick >= firstAt + 60000 };
   return { slot, date, logicalTime: time, verdict, configured: pastUnknown ? null : configuredTimes.length > 0,
     exclusion: pastUnknown ? null : dateExclusion(schedule, date), admission: configuredTimes[0]?.[1] ?? (validTime(claim?.admission) ? claim.admission : null) ?? ledger?.admission ?? null,
-    admissionAt: firstAt, claim: claim ? { claimedAt: claim.claimedAt, enrollmentIds: [...claim.enrollmentIds], zone: claim.zone ?? null } : null,
+    admissionAt: firstAt, claim: claim ? { claimedAt: claim.claimedAt, enrollmentIds: [...claim.enrollmentIds], zone: claim.zone ?? null, admission: validTime(claim.admission) ? claim.admission : null } : null,
     notAdmitted: ledger ? { cause: ledger.cause, zone: ledger.zone, at: ledger.at, guidance: guidanceFor(ledger.cause) } : null,
     activeBatch: active, batchOutcome: last && /^[a-z_]{1,64}$/.test(last.outcome) ? last.outcome : null, batchFinishedAt: last?.at ?? null,
-    accounts, heartbeat, windowEffect: 'unverified', retentionDays: EVIDENCE_RETENTION_MS / 86400000 };
+    retry: retryReport(claim?.retry), accounts, heartbeat, windowEffect: 'unverified', retentionDays: EVIDENCE_RETENTION_MS / 86400000 };
+}
+// The slot's later retry (1.3.0) as recorded: when it was due, and how it ended.
+function retryReport(retry) {
+  if (!plain(retry) || !Number.isFinite(retry.at) || !['pending', 'ran', 'dropped'].includes(retry.state)) return null;
+  return { at: retry.at, state: retry.state,
+    ...(retry.state === 'ran' && /^[a-z_]{1,64}$/.test(retry.outcome) ? { outcome: retry.outcome } : {}),
+    ...(retry.state === 'dropped' && /^[a-z_]{1,64}$/.test(retry.reason) ? { dropped: retry.reason } : {}) };
 }
 
 function inspectSchedule(data, command, services) {
@@ -1401,6 +1421,8 @@ function savePause(base, data, services) {
     try { state.schedulePause = { at: services.clock.wall(), zone: scheduleZone(data.config, services), revision: scheduleRevision(state) }; }
     catch { delete state.schedulePause; }
   }
+  const pending = pendingRetry(state);
+  if (pending) dropRetry(state, pending.slot, 'retry_gate_schedule_disabled', services.clock.wall());
   storeState(base, state, services);
 }
 
@@ -1416,7 +1438,7 @@ async function schedule(base, data, { action, expectedRevision, now }, context, 
       unchanged(base, services);
       if (!now) {
         const batch = data.state.activeBatch;
-        const claimedAt = batch && data.state.slots[batch.slot]?.claimedAt;
+        const claimedAt = batch && (Number.isFinite(batch.startedAt) ? batch.startedAt : data.state.slots[batch.slot]?.claimedAt);
         const remaining = Number.isFinite(claimedAt) ? claimedAt + scheduledBatchMs(batch.enrollmentIds.length) - services.clock.wall() : 0;
         const until = performance.now() + Math.min(240000, Math.max(0, remaining));
         let releaseWork;
@@ -1669,7 +1691,7 @@ async function run(base, data, command, services, scheduled = false, slot = null
       if (reservation && entry.outcome !== 'uncertain' && entry.reason !== 'probe_result_untrusted') data.state.reservations[reservation].resolved = true;
       out.results.push(skipped ? { ...entry, skipped: true } : entry);
       data.state.history.push({
-        ...entry, mode: scheduled ? 'scheduled' : 'manual', model: enrollment.model, zone, ...(slot ? { slot } : {}),
+        ...entry, mode: scheduled ? 'scheduled' : 'manual', model: enrollment.model, zone, ...(slot ? { slot } : {}), ...(scheduled && command.retry ? { retry: true } : {}),
         ...(skipped ? { skipped: true, reason, dispatched: false, at: services.clock.wall() } : {}),
       });
       storeState(base, data.state, services);
@@ -1692,11 +1714,13 @@ async function run(base, data, command, services, scheduled = false, slot = null
     release = holdAwake(services);
     accounts: for (const e of current) {
       const key = pilotKey(e, data.compatibility, data.config);
+      // A retry batch sends under its slot's reservation again, but only when that one provably sent nothing.
+      const reused = scheduled && command.retry ? retryReservation(data.state, slot, e) : null;
       let entry = { enrollmentId: e.enrollmentId, outcome: 'blocked', reason: 'unknown' };
       if (clockUnsafe()) { entry.reason = 'batch_deadline_or_clock'; record(entry, e, true); break; }
       if (scheduled && !data.state.pilots[key]) entry.reason = 'pilot_required';
       else if (scheduled && data.state.blocks[e.enrollmentId]) entry.reason = 'correction_required';
-      else if (scheduled && capReached(data.state, e.enrollmentId, zone, services.clock.wall())) entry.reason = 'daily_cap_reached';
+      else if (scheduled && capReached(data.state, e.enrollmentId, zone, services.clock.wall(), reused)) entry.reason = 'daily_cap_reached';
       else if (data.state.cooldowns[e.enrollmentId] && data.state.cooldowns[e.enrollmentId] > services.clock.wall()) entry.reason = 'cooldown';
       else {
         load(base, services);
@@ -1716,10 +1740,10 @@ async function run(base, data, command, services, scheduled = false, slot = null
             if (clockUnsafe()) { entry.reason = 'batch_deadline_or_clock'; record(entry, e, true); break; }
             if (Buffer.byteLength(JSON.stringify(data.state)) + 4096 > MAX_STATE) throwCode('state_capacity');
             const reservation = scheduled ? JSON.stringify([slot, e.enrollmentId, e.identity.accountId, e.identity.userId]) : `manual:${crypto.randomUUID()}`;
-            if (scheduled && slotReserved(data.state, slot, e.enrollmentId)) { entry.reason = 'already_reserved'; record(entry, e, true); continue; }
+            if (scheduled && reservation !== reused && slotReserved(data.state, slot, e.enrollmentId)) { entry.reason = 'already_reserved'; record(entry, e, true); continue; }
             // One instant for the final cap check and the write, so a midnight between them cannot split the day.
             const reservedAt = services.clock.wall();
-            if (scheduled && capReached(data.state, e.enrollmentId, zone, reservedAt)) { entry.reason = 'daily_cap_reached'; record(entry, e, true); continue; }
+            if (scheduled && capReached(data.state, e.enrollmentId, zone, reservedAt, reused)) { entry.reason = 'daily_cap_reached'; record(entry, e, true); continue; }
             const reservationId = `res_${crypto.randomUUID()}`;
             entry.reservationId = reservationId;
             data.state.reservations[reservation] = { enrollmentId: e.enrollmentId, identity: e.identity, at: reservedAt, possibleSend: true, reservationId };
@@ -1947,6 +1971,97 @@ function settleElapsed(data, zone, now, fromTick = false) {
   if (!fromTick) state.settledAt = Math.max(settled, now);  // never moves back, even if the clock does
 }
 
+// One later retry (1.3.0): a scheduled batch whose sends failed on the network before anything left
+// books one more batch for those accounts, 10 minutes after the admission and runnable for 20 more.
+// It lives inside the slot claim (`state.slots[slot].retry`), which engines 1.2.x load unchanged; its
+// drop reasons stay there too, never in the slot ledger. At most one claim holds a pending retry.
+const RETRY_DELAY_MS = 10 * 60000;
+const RETRY_WINDOW_MS = 20 * 60000;
+function pendingRetry(state) {
+  const found = Object.entries(state.slots).find(([, claim]) => plain(claim?.retry) && claim.retry.state === 'pending');
+  return found ? { slot: found[0], retry: found[1].retry } : null;
+}
+function dropRetry(state, slot, reason, now) {
+  state.slots[slot].retry = { ...state.slots[slot].retry, state: 'dropped', reason, finishedAt: now };
+}
+const retryable = row => row.skipped !== true && row.outcome === 'blocked' && row.reason === 'transport_before_send' &&
+  row.dispatched === false && RETRY_CODES.has(row.transportCode);
+function bookRetry(state, slot, claimWall, results, now) {
+  const enrollmentIds = (results ?? []).filter(retryable).map(row => row.enrollmentId);
+  if (!enrollmentIds.length || !state.slots[slot]) return;
+  for (const [other, claim] of Object.entries(state.slots)) if (other !== slot && claim.retry?.state === 'pending') dropRetry(state, other, 'retry_superseded', now);
+  state.slots[slot].retry = { at: Math.floor(claimWall / 60000) * 60000 + RETRY_DELAY_MS, enrollmentIds, state: 'pending' };
+}
+// The retry must leave the next admission the same minimum spacing a batch claim would.
+function retrySpaced(state, schedule, at, accounts) {
+  const local = localDate(localParts(at, schedule.zone));
+  for (let offset = 0; offset < 2; offset++) {
+    const next = admissionsOnDate(schedule, offsetDate(local, offset)).find(entry => entry.at + 60000 > at && offeredAdmission(state, entry.slot));
+    if (next) return (Math.floor(next.at / 60000) - Math.floor(at / 60000)) * 60000 >= minimumSpacingMs(accounts);
+  }
+  return true;
+}
+// The slot's final per-account view after a retry: retried accounts' rows replace their earlier ones.
+// A retry never downgrades the slot: success when every final row succeeded, partial when one did,
+// otherwise what the original batch reported.
+function mergeRetryOutcome(previous, slot, out, original) {
+  const retried = new Map((out.results ?? []).map(row => [row.enrollmentId, row]));
+  const earlier = previous?.slot === slot && Array.isArray(previous.results) ? previous.results : [];
+  const results = [...earlier.map(row => retried.get(row.enrollmentId) ?? row), ...[...retried.values()].filter(row => !earlier.some(item => item.enrollmentId === row.enrollmentId))];
+  const succeeded = results.filter(row => row.outcome === 'success').length;
+  const before = /^[a-z_]{1,64}$/.test(original) ? original : previous?.slot === slot && /^[a-z_]{1,64}$/.test(previous.outcome) ? previous.outcome : out.outcome;
+  const outcome = succeeded && succeeded === results.length ? 'success' : succeeded ? 'partial' : before;
+  return { results, outcome };
+}
+async function retryBatch(base, data, services, { slot, retry }, { zone, schedule, claimWall, now }) {
+  const { state } = data;
+  const claim = state.slots[slot];
+  const scheduled = new Set(scheduledEnrollments(data).map(e => e.enrollmentId));
+  const stillScheduled = retry.enrollmentIds.filter(id => scheduled.has(id));
+  // An account that sent anything (a manual run included) after its failed row for this slot is not retried.
+  const sentSince = id => {
+    const failed = state.history.findLast(row => plain(row) && row.mode === 'scheduled' && row.slot === slot && row.enrollmentId === id && row.retry !== true);
+    const after = Number.isFinite(failed?.at) ? failed.at : claim.claimedAt;
+    return state.history.some(row => plain(row) && row.enrollmentId === id && row.skipped !== true && row.dispatched === true && Number.isFinite(row.at) && row.at > after) ||
+      // A run stopped after it may have sent but before its row was written leaves only an unresolved reservation.
+      Object.values(state.reservations).some(record => plain(record) && record.enrollmentId === id && record.resolved !== true && Number.isFinite(record.at) && record.at > after);
+  };
+  const enrollmentIds = stillScheduled.filter(id => !sentSince(id));
+  const reason = state.skipThrough && slot <= state.skipThrough ? 'retry_gate_recovery_skip_through' :
+    state.activeBatch ? 'retry_gate_active_batch' : state.highWater !== slot ? 'retry_superseded' :
+    !stillScheduled.length ? 'retry_gate_no_scheduled_accounts' : !enrollmentIds.length ? 'retry_gate_manual_since' :
+    !retrySpaced(state, schedule, claimWall, Math.max(scheduled.size, enrollmentIds.length)) ? 'retry_gate_schedule_spacing' : null;
+  if (reason) {
+    dropRetry(state, slot, reason, now);
+    atomic(base, 'state.json', state, services);
+    return null;
+  }
+  const originalOutcome = claim.outcome;
+  // Marked as run before anything is sent, so an interrupted retry is never sent again.
+  claim.retry = { ...retry, state: 'ran' };
+  // startedAt bounds a pause's wait for this batch; the slot's own claimedAt is 10 minutes older.
+  state.activeBatch = { slot, enrollmentIds, zone, retry: true, startedAt: claimWall };
+  storeState(base, state, services);
+  const clockOrigin = { wall: claimWall, mono: services.clock.mono(), zone };
+  const deadline = clockOrigin.mono + scheduledBatchMs(enrollmentIds.length);
+  const out = await run(base, data, { name: 'run', batch: enrollmentIds, retry: true }, services, true, slot, deadline, clockOrigin);
+  try {
+    data = load(base, services);
+    const at = services.clock.wall();
+    const merged = mergeRetryOutcome(data.state.lastSlotOutcome, slot, out, originalOutcome);
+    data.state.activeBatch = null;
+    data.state.lastSlotOutcome = { slot, zone, outcome: merged.outcome, at, results: merged.results, ...(validTime(claim.admission) ? { admission: claim.admission } : {}), retry: true };
+    const record = data.state.slots[slot];
+    if (record) {
+      record.outcome = merged.outcome;
+      record.finishedAt = at;
+      record.retry = { ...record.retry, ...(/^[a-z_]{1,64}$/.test(out.outcome) ? { outcome: out.outcome } : {}), finishedAt: at };
+    }
+    storeState(base, data.state, services);
+    return { ...out, retry: true };
+  } catch { return { ...out, retry: true, exitCode: 2, outcome: 'blocked', reason: 'slot_finalization_failed' }; }
+}
+
 async function tick(base, data, services) {
   return guarded(base, data.marker, services, false, async () => {
     data = load(base, services);
@@ -1964,6 +2079,15 @@ async function tick(base, data, services) {
       if (note(due, 'clock_hold')) atomic(base, 'state.json', state, services);
       throwCode('clock_moved_backward');
     }
+    // A pending retry is decided by the first tick at or after its time; every gate a batch passes applies.
+    const pending = pendingRetry(state);
+    const retryDue = pending && now >= pending.retry.at ? pending : null;
+    const dropDue = reason => {
+      if (!retryDue || state.slots[retryDue.slot]?.retry?.state !== 'pending') return false;
+      dropRetry(state, retryDue.slot, reason, now);
+      return true;
+    };
+    if (retryDue && now > retryDue.retry.at + RETRY_WINDOW_MS) dropDue('retry_window_passed');
     const changed = previousZone !== null && previousZone !== zone;
     if (changed) state.zoneChange = { at: now, previousZone, zone };
     if (previousZone) settleElapsed(data, zone, now, true);
@@ -1975,6 +2099,8 @@ async function tick(base, data, services) {
       });
       note(due, 'zone_changed');
     } else if (!state.scheduleEnabled) note(due, 'schedule_disabled');
+    if (!state.scheduleEnabled) dropDue('retry_gate_schedule_disabled');
+    else if (changed) dropDue('retry_gate_zone_changed');
     pruneLedger(state, now - 30 * 86400000);
     delete state.settledAt;
     state.lastTick = now;
@@ -1987,7 +2113,8 @@ async function tick(base, data, services) {
     if (!compatible) {
       const first = state.compatibilityBlockedSince === undefined;
       state.compatibilityBlockedSince ??= now;
-      if (note(due, 'compatibility_blocked') || first) atomic(base, 'state.json', state, services);
+      const dropped = dropDue('retry_gate_compatibility_blocked');
+      if (note(due, 'compatibility_blocked') || first || dropped) atomic(base, 'state.json', state, services);
       throwCode('compatibility_blocked');
     }
     if (state.compatibilityBlockedSince !== undefined) {
@@ -1995,11 +2122,19 @@ async function tick(base, data, services) {
       atomic(base, 'state.json', state, services);
     }
     const claimWall = services.clock.wall();
-    if (scheduleZone(data.config, services) !== zone) return result(0, 'idle', 'zone_changed');
+    if (scheduleZone(data.config, services) !== zone) {
+      if (dropDue('retry_gate_zone_changed')) atomic(base, 'state.json', state, services);
+      return result(0, 'idle', 'zone_changed');
+    }
     if (claimWall + 1000 < now) throwCode('clock_moved_backward');
     if (Math.abs((claimWall - now) - (services.clock.mono() - tickMono)) > 1000) {
-      if (note(due, 'clock_hold')) atomic(base, 'state.json', state, services);
+      const dropped = dropDue('retry_gate_clock_hold');
+      if (note(due, 'clock_hold') || dropped) atomic(base, 'state.json', state, services);
       return result(0, 'idle', 'clock_hold');
+    }
+    if (retryDue && state.slots[retryDue.slot]?.retry?.state === 'pending') {
+      const retried = await retryBatch(base, data, services, retryDue, { zone, schedule, claimWall, now });
+      if (retried) return retried;
     }
     const admission = localSlot(claimWall, schedule);
     if (!admission) return result(0, 'idle', 'outside_admission_minute');
@@ -2038,16 +2173,27 @@ async function tick(base, data, services) {
     try {
       data = load(base, services);
       data.state.activeBatch = null;
-      data.state.lastSlotOutcome = { slot, zone, outcome: out.outcome, at: services.clock.wall(), results: out.results };
+      data.state.lastSlotOutcome = { slot, zone, outcome: out.outcome, at: services.clock.wall(), results: out.results, admission: admission.admission };
       // Kept on the claim so history keeps a stopped batch visible after lastSlotOutcome moves on.
       if (data.state.slots[slot] && /^[a-z_]{1,64}$/.test(out.outcome)) {
         data.state.slots[slot].outcome = out.outcome;
         data.state.slots[slot].finishedAt = data.state.lastSlotOutcome.at;
       }
+      bookRetry(data.state, slot, claimWall, out.results, data.state.lastSlotOutcome.at);
       storeState(base, data.state, services);
       return out;
     } catch { return { ...out, exitCode: 2, outcome: 'blocked', reason: 'slot_finalization_failed' }; }
   });
+}
+
+// In a fall-back hour the same local minute happens twice: name which one is next (1.3.0).
+function nextOccurrence(next, zone) {
+  const instants = labelInstants(`${next.date}T${next.admission}`, zone).sort((a, b) => a - b);
+  return instants.length > 1 && instants.includes(next.at) ? { occurrence: instants.indexOf(next.at) + 1 } : {};
+}
+function retryPendingReport(state) {
+  const pending = pendingRetry(state);
+  return pending ? { slot: pending.slot, at: pending.retry.at } : null;
 }
 
 // Recent claims the engine stopped, newest first: visible even when no account row was saved.
@@ -2065,9 +2211,29 @@ function reportRows(data, account, since = -Infinity) {
     .sort((a, b) => a.at - b.at);
 }
 
-function historyReport(data, account, since, now) {
+const MAX_HISTORY_LIMIT = 500;
+// `history --limit N` (1.3.0): a canonical whole number from 1 to 500; absent keeps HISTORY_LIMIT.
+function historyLimit(value) {
+  if (value === undefined) return HISTORY_LIMIT;
+  const number = typeof value === 'string' && /^[1-9]\d{0,2}$/.test(value) ? Number(value) : value;
+  return Number.isSafeInteger(number) && number >= 1 && number <= MAX_HISTORY_LIMIT ? number : throwCode('bad_limit');
+}
+// A stored row's usage is returned only when cleaning would keep all of it: two known windows with
+// in-range values and a finite observedAt, nothing extra (1.3.0).
+function historyUsage(row) {
+  if (row.skipped === true || !plain(row.usage)) return null;
+  const { observedAt, ...windows } = row.usage;
+  const clean = cleanUsage(windows);
+  if (!clean || !Number.isFinite(observedAt) || Object.keys(windows).length !== Object.keys(clean).length) return null;
+  const same = Object.entries(clean).every(([name, values]) => plain(windows[name]) &&
+    Object.keys(windows[name]).length === Object.keys(values).length && Object.entries(values).every(([key, value]) => windows[name][key] === value));
+  return same ? { ...clean, observedAt } : null;
+}
+
+function historyReport(data, account, since, now, limit = HISTORY_LIMIT) {
   const saved = reportRows(data, account, Math.max(now - 30 * 86400000, since ? Date.parse(since) : -Infinity));
-  const rows = saved.slice(-HISTORY_LIMIT).reverse().map(row => {
+  const rows = saved.slice(-limit).reverse().map(row => {
+    const usage = historyUsage(row);
     const status = row.skipped === true ? 'skipped' : confirmed(row) ? 'success' : row.outcome === 'uncertain' ? 'uncertain' : 'failed';
     const reason = typeof row.reason === 'string' && /^[a-z_]{1,64}$/.test(row.reason) ? row.reason : 'unknown';
     const transportCode = reason === 'transport_before_send' && row.dispatched === false ? safeTransportCode(row.transportCode) : undefined;
@@ -2081,6 +2247,8 @@ function historyReport(data, account, since, now) {
       ...(isZoneName(row.zone) ? { zone: row.zone } : {}),
       ...(transportCode ? { transportCode } : {}),
       ...(status === 'success' && validFirstTextMs(row.firstTextMs) ? { firstTextMs: row.firstTextMs } : {}),
+      ...(usage ? { usage } : {}),
+      ...(row.mode === 'scheduled' && row.retry === true ? { retry: true } : {}),
     };
   });
   return result(0, 'ready', 'history', { rows, truncated: saved.length > rows.length });
@@ -2177,7 +2345,7 @@ export async function runCommand(command, context, services) {
       return finish(await schedule(base, data, command, context, services));
     }
     if (command.name === 'remove') return finish(await remove(base, data.marker, context, services));
-    if (command.name === 'history') return finish(historyReport(data, command.account, command.since, services.clock.wall()));
+    if (command.name === 'history') return finish(historyReport(data, command.account, command.since, services.clock.wall(), historyLimit(command.limit)));
     if (command.name === 'timing') return finish(timingReport(data, command.account));
     if (command.name === 'status') {
       const binding = jobBinding(base, data, context);
@@ -2198,7 +2366,7 @@ export async function runCommand(command, context, services) {
       }));
       const activeBatch = await activeBatchStatus(base, data, binding, services);
       const recent = data.state.history.filter(entry => entry.skipped !== true && data.config.enrollments.some(e => e.enrollmentId === entry.enrollmentId)).slice(-10).map(entry => ({ enrollmentId: entry.enrollmentId, outcome: /^[a-z_]{1,64}$/.test(entry.outcome) ? entry.outcome : 'unknown', reason: /^[a-z_]{1,64}$/.test(entry.reason) ? entry.reason : 'unknown', at: Number.isFinite(entry.at) ? entry.at : null }));
-      return finish(result(0, 'ready', 'status', { schedule, scheduleEnabled: data.state.scheduleEnabled, scheduleRevision: scheduleRevision(data.state), job, compatibility: compatible ? 'ready' : 'blocked', lastTick: data.state.lastTick, lastTickZone: data.state.lastTickZone ?? (data.state.lastTick !== null && data.config.schedule.zone === LEGACY_ZONE ? LEGACY_ZONE : null), timeZoneMode: data.config.schedule.zone === LOCAL_ZONE ? 'local' : 'fixed', zoneChange: data.state.zoneChange ?? null, slotLedger: Object.entries(data.state.slotLedger ?? {}).sort(([a], [b]) => b.localeCompare(a)).slice(0, HISTORY_LIMIT).map(([slot, row]) => ({ slot, ...row })), compatibilityBlockedSince: data.state.compatibilityBlockedSince ?? null, slotObservation: slotObservation(data.state, now, schedule), next: next ? { slot: next.slot, admission: next.admission, date: next.date, at: next.at } : null, accounts, activeBatch, workLock: workLockStatus(base, data.marker, services), usageTruncated: usage.truncated, scheduledAccounts: data.state.scheduledAccounts ?? null, caps: data.state.caps ?? {}, undoAvailable: undoAvailable(data.state, localDate(localParts(now, schedule.zone))), clockHold, lastSlotOutcome: data.state.lastSlotOutcome, blockedSlots: blockedSlots(data.state), enrolled: data.config.enrollments.length, enabled: data.config.enrollments.filter(e => e.enabled).length, pilots: Object.keys(data.state.pilots).length, recent, historyTruncated: recent.length < data.state.history.length, ...unresolvedReport(data), capability: UI_CAPABILITY, engine: { nodePath: context.nodePath, scriptPath: context.scriptPath }, recovery: !compatible ? 'review_source_compatibility' : data.state.scheduleEnabled !== (job === 'loaded') ? 'reconcile_job_state' : 'none' }));
+      return finish(result(0, 'ready', 'status', { schedule, scheduleEnabled: data.state.scheduleEnabled, scheduleRevision: scheduleRevision(data.state), job, compatibility: compatible ? 'ready' : 'blocked', lastTick: data.state.lastTick, lastTickZone: data.state.lastTickZone ?? (data.state.lastTick !== null && data.config.schedule.zone === LEGACY_ZONE ? LEGACY_ZONE : null), timeZoneMode: data.config.schedule.zone === LOCAL_ZONE ? 'local' : 'fixed', zoneChange: data.state.zoneChange ?? null, slotLedger: Object.entries(data.state.slotLedger ?? {}).sort(([a], [b]) => b.localeCompare(a)).slice(0, HISTORY_LIMIT).map(([slot, row]) => ({ slot, ...row })), compatibilityBlockedSince: data.state.compatibilityBlockedSince ?? null, slotObservation: slotObservation(data.state, now, schedule), next: next ? { slot: next.slot, admission: next.admission, date: next.date, at: next.at, ...nextOccurrence(next, schedule.zone) } : null, retryPending: retryPendingReport(data.state), accounts, activeBatch, workLock: workLockStatus(base, data.marker, services), usageTruncated: usage.truncated, scheduledAccounts: data.state.scheduledAccounts ?? null, caps: data.state.caps ?? {}, undoAvailable: undoAvailable(data.state, localDate(localParts(now, schedule.zone))), clockHold, lastSlotOutcome: data.state.lastSlotOutcome, blockedSlots: blockedSlots(data.state), enrolled: data.config.enrollments.length, enabled: data.config.enrollments.filter(e => e.enabled).length, pilots: Object.keys(data.state.pilots).length, recent, historyTruncated: recent.length < data.state.history.length, ...unresolvedReport(data), capability: UI_CAPABILITY, engine: { nodePath: context.nodePath, scriptPath: context.scriptPath }, recovery: !compatible ? 'review_source_compatibility' : data.state.scheduleEnabled !== (job === 'loaded') ? 'reconcile_job_state' : 'none' }));
     }
     if (command.name === 'list') {
       const registry = await adapter(services, 'readRegistry', readRegistry)(contextFor(data), services);

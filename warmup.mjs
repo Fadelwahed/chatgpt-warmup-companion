@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { runCommand, hostServices, MAX_PROJECTION_DAYS } from './runtime.mjs';
 
-export const engineVersion = '1.2.6-offline';
+export const engineVersion = '1.3.0-offline';
 const scriptPath = fileURLToPath(import.meta.url);
 const MAX_OUTPUT = 1024 * 1024;
 const commands = ['setup', 'list', 'enroll', 'maintain', 'run', 'tick', 'status', 'history', 'timing', 'schedule', 'remove'];
@@ -92,6 +92,8 @@ function parseCommand(argv) {
       if (key === '--account' && /^[A-Za-z0-9_-]{1,100}$/.test(value ?? '') && !options.account) options.account = value;
       else if (key === '--since' && typeof value === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/.test(value) &&
         Number.isFinite(Date.parse(value)) && new Date(value).toISOString().replace(/\.000Z$/, 'Z') === value.replace(/\.000Z$/, 'Z') && !options.since) options.since = value;
+      // The runtime checks the value (1 to 500) and answers bad_limit, so a wrong number is named as such.
+      else if (key === '--limit' && typeof value === 'string' && value.length <= 32 && options.limit === undefined) options.limit = value;
       else return null;
     }
     return { name: first, ...options };

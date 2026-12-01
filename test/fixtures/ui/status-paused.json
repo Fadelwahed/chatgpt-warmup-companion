@@ -1,6 +1,6 @@
 {
   "protocolVersion": 1,
-  "engineVersion": "1.2.6-offline",
+  "engineVersion": "1.3.0-offline",
   "command": "status",
   "outcome": "ready",
   "reason": "status",
@@ -40,6 +40,7 @@
   "compatibilityBlockedSince": null,
   "slotObservation": null,
   "next": null,
+  "retryPending": null,
   "accounts": [
     {
       "enrollmentId": "enr_01",
@@ -86,7 +87,8 @@
         "dispatched": false,
         "at": 1794481205000
       }
-    ]
+    ],
+    "admission": "13:00"
   },
   "blockedSlots": [],
   "enrolled": 2,
@@ -161,7 +163,9 @@
       "schedule_vacations",
       "scheduled_accounts",
       "schedule_undo",
-      "daily_caps"
+      "daily_caps",
+      "history_usage",
+      "outcome_admission"
     ]
   },
   "engine": {

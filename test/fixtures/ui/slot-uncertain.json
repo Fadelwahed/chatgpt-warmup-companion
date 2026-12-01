@@ -1,6 +1,6 @@
 {
   "protocolVersion": 1,
-  "engineVersion": "1.2.6-offline",
+  "engineVersion": "1.3.0-offline",
   "command": "schedule",
   "outcome": "ready",
   "reason": "slot_explanation",
@@ -40,12 +40,14 @@
         "enr_01",
         "enr_02"
       ],
-      "zone": "Asia/Gaza"
+      "zone": "Asia/Gaza",
+      "admission": "13:00"
     },
     "notAdmitted": null,
     "activeBatch": false,
     "batchOutcome": "partial",
     "batchFinishedAt": 1794481205000,
+    "retry": null,
     "accounts": [
       {
         "enrollmentId": "enr_01",

@@ -57,7 +57,8 @@ unchanged() {
 OUT=$(new_out missing)
 WARMUP_SIGN_IDENTITY="No Such Identity" PATH="$STUBS:$PATH" sh "$SCRIPT" "$OUT" > "$BASE/missing.log" 2>&1
 rc=$?
-if [ $rc -ne 0 ] && unchanged missing && grep -q 'Nothing was built or changed' "$BASE/missing.log"; then
+if [ $rc -ne 0 ] && unchanged missing && grep -q 'Nothing was built or changed' "$BASE/missing.log" \
+    && grep -q 'Code Signing to "Always Trust"' "$BASE/missing.log"; then
     pass "missing identity (exit $rc, dummy unchanged)"
 else fail "missing identity (exit $rc)"; cat "$BASE/missing.log"; fi
 
@@ -141,6 +142,39 @@ if [ $rc -eq 0 ] && grep -q 'must not be installed' "$BASE/adhoc-empty.log" \
     && [ ! -s "$WARMUP_TEST_LOG" ] && [ -z "$(ls -A "$BASE/adhoc-empty" | grep -v '^out$')" ]; then
     pass "--adhoc into an empty folder (exit 0, ad-hoc signed, dSYM UUID matches, no keychain call)"
 else fail "--adhoc into an empty folder (exit $rc)"; cat "$BASE/adhoc-empty.log" "$WARMUP_TEST_LOG"; fi
+
+# 8. The helper and the licences are inside the ad-hoc app from check 7, the helper is signed, and the
+# whole bundle passes a strict deep check.
+APP="$BASE/adhoc-empty/out/Warm-up.app"
+if [ -x "$APP/Contents/Helpers/warmctl" ] \
+    && codesign -dv "$APP/Contents/Helpers/warmctl" 2>&1 | grep -q '^Signature=adhoc' \
+    && codesign -dv "$APP/Contents/Helpers/warmctl" 2>&1 | grep -q '^Identifier=local.warmup.menu.warmctl$' \
+    && codesign --verify --strict --deep "$APP" 2>/dev/null \
+    && [ -f "$APP/Contents/Resources/swift-argument-parser.txt" ] && [ -f "$APP/Contents/Resources/Nameplate-MIT.txt" ] \
+    && [ -d "$APP/Contents/Resources/WarmupMenu_WarmupCore.bundle" ]; then
+    pass "helper inside the app and signed; licences and Core's resource bundle present"
+else fail "helper inside the app and signed"; codesign -dv "$APP/Contents/Helpers/warmctl" 2>&1; ls -R "$APP/Contents" | head -40; fi
+
+# 9. A --profiling build staged into a folder holding a daily Warm-up.app and its dSYM leaves both
+# byte for byte unchanged, and makes the profiling app beside them. Signing is redirected to ad hoc
+# as in check 4, so the keychain is not used.
+OUT=$(new_out profiling)
+PATH="$BASE/swapfail-codesign:$STUBS:$PATH" sh "$SCRIPT" --profiling "$OUT" > "$BASE/profiling.log" 2>&1
+rc=$?
+PROF="$OUT/Warm-up (Profiling).app"
+pair_same() {
+    for item in Warm-up.app Warm-up.app.dSYM; do
+        diff -r "$BASE/profiling/pristine/$item" "$OUT/$item" >/dev/null || return 1
+        [ "$(modes "$BASE/profiling/pristine/$item")" = "$(modes "$OUT/$item")" ] || return 1
+    done
+}
+if [ $rc -eq 0 ] && pair_same && [ -d "$PROF" ] && [ -d "$OUT/Warm-up (Profiling).app.dSYM" ] \
+    && codesign -d --entitlements - "$PROF" 2>/dev/null | grep -q 'get-task-allow' \
+    && [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$PROF/Contents/Info.plist")" = local.warmup.menu.profiling ] \
+    && grep -q 'Never install it as the daily app' "$BASE/profiling.log" \
+    && [ -z "$(ls -A "$BASE/profiling" | grep -v -e '^out$' -e '^pristine$')" ]; then
+    pass "--profiling beside a daily app (exit 0, daily pair unchanged, get-task-allow, own identifier)"
+else fail "--profiling beside a daily app (exit $rc)"; cat "$BASE/profiling.log"; fi
 
 echo "$FAILS failed"
 [ "$FAILS" -eq 0 ]

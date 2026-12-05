@@ -1,0 +1,679 @@
+import Foundation
+
+// F0b A (CLI 0): what `warmctl status`, `doctor`, `version` and `reads` print. WarmupCLI parses the
+// arguments and hands the side effects in (pmset read, signature, files); every decision and text is
+// here. Only the answer goes to standard output; diagnostics to standard error. No network, no
+// question, no Keychain, no sign-in.
+
+/// What one command prints and its exit code (CLI-SPEC).
+public struct CommandOutput: Sendable, Equatable {
+    public var stdout: String
+    public var stderr: String?
+    public var code: Int32
+
+    public init(stdout: String, stderr: String? = nil, code: Int32) {
+        self.stdout = stdout
+        self.stderr = stderr
+        self.code = code
+    }
+
+    public static let success: Int32 = 0
+    public static let failure: Int32 = 1
+    public static let usage: Int32 = 64
+    public static let unavailable: Int32 = 69
+}
+
+/// The global flags.
+public struct OutputOptions: Sendable, Equatable {
+    public var json: Bool
+    public var pretty: Bool
+    public var redact: Bool
+
+    public init(json: Bool = false, pretty: Bool = false, redact: Bool = false) {
+        self.json = json
+        self.pretty = pretty
+        self.redact = redact
+    }
+}
+
+/// Every location the app reads and keeps, under one home folder. The command takes the home from
+/// `HOME` (so a temporary home in tests and proofs is honoured), else the account's own home.
+public struct CommandLocations: Sendable, Equatable {
+    public let home: String
+    /// True when `home` is the account's own home: the settings are then read from the app's domain
+    /// by name; otherwise from the plist file under `home`.
+    public let isAccountHome: Bool
+
+    public init(home: String, isAccountHome: Bool) {
+        self.home = home
+        self.isAccountHome = isAccountHome
+    }
+
+    public static func resolve(environment: [String: String], accountHome: String?) -> CommandLocations? {
+        let candidate = environment["HOME"].flatMap { $0.hasPrefix("/") ? $0 : nil } ?? accountHome
+        guard let raw = candidate, raw.hasPrefix("/") else { return nil }
+        let home = raw.count > 1 && raw.hasSuffix("/") ? String(raw.dropLast()) : raw
+        return CommandLocations(home: home, isAccountHome: home == accountHome)
+    }
+
+    public var appFolder: URL {
+        URL(fileURLWithPath: self.home, isDirectory: true)
+            .appendingPathComponent("Library/Application Support/\(AppSettings.suiteName)", isDirectory: true)
+    }
+
+    public var settingsFile: String { self.home + "/Library/Preferences/\(AppSettings.suiteName).plist" }
+
+    /// The app's own files, by name, with what each holds.
+    public static let appFiles: [(name: String, holds: String)] = [
+        ("engine-binding.json", "the engine connection"),
+        (SavedStatus.fileName, "the last status the app read"),
+        ("account-names.json", "account nicknames"),
+        ("reviewed-sends.json", "sends marked reviewed"),
+        ("usage-log.json", "usage seen at send time (60 days)"),
+        ("sleep-journal.json", "when the Mac slept and woke (14 days)"),
+        ("pending-alerts.json", "notifications not yet shown"),
+    ]
+
+    public var bindingStore: BindingStore { BindingStore(directory: self.appFolder) }
+    public var snapshotStore: StatusSnapshotStore { StatusSnapshotStore(directory: self.appFolder) }
+    public var namesStore: AccountNamesStore { AccountNamesStore(directory: self.appFolder) }
+    public var reviewedStore: ReviewedSendsStore { ReviewedSendsStore(directory: self.appFolder) }
+}
+
+/// The two app settings the command honours, read at print time.
+public struct CommandSettings: Sendable, Equatable {
+    public var hideAccountNames: Bool
+    public var acknowledgedSlot: String?
+
+    public init(hideAccountNames: Bool = false, acknowledgedSlot: String? = nil) {
+        self.hideAccountNames = hideAccountNames
+        self.acknowledgedSlot = acknowledgedSlot
+    }
+
+    /// From the app's settings domain (`UserDefaults(suiteName: "local.warmup.menu")`) for the account's
+    /// own home; from the plist under another home, so a temporary home never reads the real settings.
+    public static func load(_ locations: CommandLocations) -> CommandSettings {
+        guard locations.isAccountHome else { return Self.load(plist: locations.settingsFile) }
+        guard let defaults = UserDefaults(suiteName: AppSettings.suiteName) else { return CommandSettings() }
+        return CommandSettings(
+            hideAccountNames: defaults.bool(forKey: AppSettings.hideAccountNamesKey),
+            acknowledgedSlot: defaults.string(forKey: AppSettings.acknowledgedSlotKey))
+    }
+
+    /// `UserDefaults` does not read a suite by file path, so another home's plist is read directly.
+    static let plistLimit = 1 << 20
+
+    static func load(plist path: String) -> CommandSettings {
+        guard let data = FileManager.default.contents(atPath: path), data.count <= Self.plistLimit,
+            let values = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
+        else { return CommandSettings() }
+        return CommandSettings(
+            hideAccountNames: values[AppSettings.hideAccountNamesKey] as? Bool ?? false,
+            acknowledgedSlot: values[AppSettings.acknowledgedSlotKey] as? String)
+    }
+}
+
+/// Replaces account names and IDs with "Account N" in everything a command prints, when `--redact` is
+/// given or the app's "Hide account names" switch is on.
+public struct Redactor: Sendable, Equatable {
+    let replacements: [(String, String)]
+
+    public static func == (lhs: Redactor, rhs: Redactor) -> Bool {
+        lhs.replacements.map(\.0) == rhs.replacements.map(\.0) && lhs.replacements.map(\.1) == rhs.replacements.map(\.1)
+    }
+
+    /// `order` is the accounts in status order; `names` their nicknames.
+    public init(order: [String], names: AccountNames, active: Bool) {
+        guard active else {
+            self.replacements = []
+            return
+        }
+        var pairs: [(String, String)] = []
+        for (index, account) in order.enumerated() {
+            let label = "Account \(index + 1)"
+            pairs.append((account, label))
+            if let nickname = names.nickname(for: account) { pairs.append((nickname, label)) }
+        }
+        for (account, nickname) in names.names where !order.contains(account) {
+            pairs.append((account, "Account"))
+            pairs.append((nickname, "Account"))
+        }
+        // Longest first, so a name that contains another is replaced whole.
+        self.replacements = pairs.filter { !$0.0.isEmpty }.sorted { $0.0.count > $1.0.count }
+    }
+
+    public func apply(_ text: String) -> String {
+        self.replacements.reduce(text) { $0.replacingOccurrences(of: $1.0, with: $1.1) }
+    }
+
+    public func apply(_ output: CommandOutput) -> CommandOutput {
+        CommandOutput(stdout: self.apply(output.stdout), stderr: output.stderr.map(self.apply), code: output.code)
+    }
+}
+
+/// Everything a command needs, read once before it runs.
+public struct CommandContext: Sendable {
+    public let locations: CommandLocations
+    public let settings: CommandSettings
+    public let binding: Result<EngineBinding, BindingIssue>
+    public let saved: SavedStatus?
+    public let names: AccountNames
+    public let reviewed: ReviewedSends
+    public let now: Date
+    /// The Mac's own zone, for "as of" lines and ISO times.
+    public let zone: TimeZone
+    public let app: AppInfo
+    /// Folders searched for tools (`PATH` and the usual install folders). Nothing found is run.
+    public let searchPath: [String]
+
+    public init(
+        locations: CommandLocations, settings: CommandSettings, binding: Result<EngineBinding, BindingIssue>,
+        saved: SavedStatus?, names: AccountNames = AccountNames(), reviewed: ReviewedSends = ReviewedSends(),
+        now: Date, zone: TimeZone, app: AppInfo, searchPath: [String]
+    ) {
+        self.locations = locations
+        self.settings = settings
+        self.binding = binding
+        self.saved = saved
+        self.names = names
+        self.reviewed = reviewed
+        self.now = now
+        self.zone = zone
+        self.app = app
+        self.searchPath = searchPath
+    }
+
+    /// Reads the binding, snapshot, nicknames, reviewed sends and settings under `locations`.
+    public static func load(
+        locations: CommandLocations, now: Date = Date(), zone: TimeZone = .current, app: AppInfo,
+        environment: [String: String]
+    ) -> CommandContext {
+        let binding: Result<EngineBinding, BindingIssue>
+        do { binding = .success(try locations.bindingStore.load()) } catch { binding = .failure(error) }
+        let pathDirectories = (environment["PATH"] ?? "").split(separator: ":").map(String.init)
+        let extra = ["/opt/homebrew/bin", "/usr/local/bin", locations.home + "/.local/bin"]
+        var seen = Set<String>()
+        let search = (pathDirectories + extra).filter { $0.hasPrefix("/") && seen.insert($0).inserted }
+        return CommandContext(
+            locations: locations, settings: CommandSettings.load(locations), binding: binding,
+            saved: locations.snapshotStore.load(), names: locations.namesStore.load(),
+            reviewed: locations.reviewedStore.load(), now: now, zone: zone, app: app, searchPath: search)
+    }
+
+    /// Names are hidden with `--redact` or the app's switch.
+    public func redactor(_ options: OutputOptions) -> Redactor {
+        Redactor(
+            order: self.saved?.status.accounts.map(\.enrollmentId) ?? [], names: self.names,
+            active: options.redact || self.settings.hideAccountNames)
+    }
+
+    public func iso(_ date: Date) -> String {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime]
+        formatter.timeZone = self.zone
+        return formatter.string(from: date)
+    }
+
+    public func iso(milliseconds: Int) -> String { self.iso(Date(timeIntervalSince1970: Double(milliseconds) / 1000)) }
+}
+
+/// The app this copy of the command sits in, when it does.
+public struct AppInfo: Sendable, Equatable {
+    public let version: String?
+    public let build: String?
+    public let bundlePath: String?
+
+    public init(version: String?, build: String?, bundlePath: String?) {
+        self.version = version
+        self.build = build
+        self.bundlePath = bundlePath
+    }
+
+    public static let outside = AppInfo(version: nil, build: nil, bundlePath: nil)
+}
+
+/// Shared JSON encoding: one object with `schemaVersion: 1`, sorted keys, compact unless `--pretty`.
+enum CommandJSON {
+    static let schemaVersion = 1
+
+    static func encode<Value: Encodable>(_ value: Value, pretty: Bool) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting =
+            pretty ? [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes] : [.sortedKeys, .withoutEscapingSlashes]
+        guard let data = try? encoder.encode(value) else { return "{}" }
+        return String(decoding: data, as: UTF8.self)
+    }
+}
+
+// MARK: - status
+
+public enum StatusCommand {
+    /// Where the printed state came from.
+    public enum Source: String, Codable, Sendable { case snapshot, live }
+
+    public struct JSONReply: Codable, Sendable, Equatable {
+        public let schemaVersion: Int
+        public let source: Source
+        /// When the state was read, ISO 8601 with the zone.
+        public let readAt: String
+        public let ageSeconds: Int
+        public let status: StatusCLI.Report
+    }
+
+    public static let readNowLine = "read now"
+    public static let freshHelp =
+        "Read live now. This starts the engine read-only (status, schedule inspect and history): it looks at "
+        + "the background job with launchctl print and checks router compatibility. It sends nothing."
+
+    /// "as of 10:42" today (in the Mac's zone), "as of 4 Dec 18:20" on another day.
+    public static func ageLine(readAt: Date, now: Date, zone: TimeZone) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = zone
+        formatter.dateFormat = calendar.isDate(readAt, inSameDayAs: now) ? "HH:mm" : "d MMM HH:mm"
+        return "as of " + formatter.string(from: readAt)
+    }
+
+    /// Prints the saved snapshot whatever its age, for the binding's installation. Reads live (and
+    /// says "read now") only with `fresh`, or when the snapshot is missing, unreadable or of another
+    /// installation. 0 when a state was printed, 69 when it could not be read (D41).
+    public static func run(
+        _ context: CommandContext, reader: LiveStatusReader?, fresh: Bool, options: OutputOptions
+    ) async -> CommandOutput {
+        guard case let .success(binding) = context.binding else {
+            return CommandOutput(stdout: "", stderr: StatusCLI.unreadableMessage, code: CommandOutput.unavailable)
+        }
+        let output: CommandOutput
+        if !fresh, let saved = context.saved, saved.installationId == binding.installationId {
+            let readAt = Date(timeIntervalSince1970: Double(saved.readAt) / 1000)
+            output = Self.print(
+                saved.snapshot, source: .snapshot, readAt: readAt, context: context, options: options)
+        } else {
+            let snapshot = await reader?.read()
+            output = Self.print(snapshot, source: .live, readAt: context.now, context: context, options: options)
+        }
+        return context.redactor(options).apply(output)
+    }
+
+    /// One renderer (`StatusCLI.render`), rendered as of `readAt`, under the age line.
+    static func print(
+        _ snapshot: StatusCLI.Snapshot?, source: Source, readAt: Date, context: CommandContext,
+        options: OutputOptions
+    ) -> CommandOutput {
+        let rendered = StatusCLI.render(
+            snapshot, json: options.json, now: readAt, acknowledgedSlot: context.settings.acknowledgedSlot,
+            reviewed: context.reviewed)
+        guard rendered.code != StatusCLI.exitUnreadable else {
+            return CommandOutput(
+                stdout: "", stderr: rendered.stderr ?? StatusCLI.unreadableMessage, code: CommandOutput.unavailable)
+        }
+        let age = max(0, Int(context.now.timeIntervalSince(readAt).rounded(.down)))
+        if options.json {
+            guard let report = try? JSONDecoder().decode(StatusCLI.Report.self, from: rendered.stdout) else {
+                return CommandOutput(stdout: "", stderr: StatusCLI.uncheckedMessage, code: CommandOutput.unavailable)
+            }
+            let reply = JSONReply(
+                schemaVersion: CommandJSON.schemaVersion, source: source, readAt: context.iso(readAt), ageSeconds: age,
+                status: report)
+            return CommandOutput(
+                stdout: CommandJSON.encode(reply, pretty: options.pretty) + "\n", code: CommandOutput.success)
+        }
+        let first =
+            source == .live ? Self.readNowLine : Self.ageLine(readAt: readAt, now: context.now, zone: context.zone)
+        return CommandOutput(
+            stdout: first + "\n" + String(decoding: rendered.stdout, as: UTF8.self), code: CommandOutput.success)
+    }
+}
+
+// MARK: - tools
+
+/// A tool the command looks for. Found means an executable file in the search path; nothing is run.
+public struct FoundTool: Codable, Sendable, Equatable {
+    public let name: String
+    public let path: String?
+
+    public static func find(_ name: String, in search: [String]) -> FoundTool {
+        let path = search.map { $0 + "/" + name }.first { FileManager.default.isExecutableFile(atPath: $0) }
+        return FoundTool(name: name, path: path)
+    }
+}
+
+// MARK: - version
+
+public enum VersionCommand {
+    /// The command's own version; `package_app.sh` stamps the same number on the app (a test checks it).
+    public static let version = "0.7.13"
+
+    public struct JSONReply: Codable, Sendable, Equatable {
+        public let schemaVersion: Int
+        public let command: String
+        public let commandVersion: String
+        public let appVersion: String?
+        public let appBuild: String?
+        public let engineVersion: String?
+        public let engineBuild: String?
+        public let tools: [FoundTool]
+    }
+
+    public static func run(_ context: CommandContext, options: OutputOptions) -> CommandOutput {
+        let binding = try? context.binding.get()
+        // The engine version comes only from a status reply of the bound installation.
+        let saved = context.saved.flatMap { $0.installationId == binding?.installationId ? $0 : nil }
+        let engineVersion = saved?.engineVersion
+        let tools = [
+            FoundTool(name: "node", path: binding?.nodePath),
+            FoundTool.find("codex", in: context.searchPath), FoundTool.find("claude", in: context.searchPath),
+        ]
+        if options.json {
+            let reply = JSONReply(
+                schemaVersion: CommandJSON.schemaVersion, command: CommandName.binary, commandVersion: Self.version,
+                appVersion: context.app.version, appBuild: context.app.build, engineVersion: engineVersion,
+                engineBuild: binding?.engineBuild, tools: tools)
+            return context.redactor(options).apply(
+                CommandOutput(
+                    stdout: CommandJSON.encode(reply, pretty: options.pretty) + "\n", code: CommandOutput.success))
+        }
+        var lines = ["\(CommandName.binary) \(Self.version)"]
+        if let version = context.app.version {
+            lines.append("app: \(version)" + (context.app.build.map { " (build \($0))" } ?? ""))
+        } else {
+            lines.append("app: not inside Warm-up.app")
+        }
+        lines.append("engine: " + (engineVersion ?? StatusCLI.unknownText))
+        if let build = binding?.engineBuild { lines.append("engine build: \(build)") }
+        for tool in tools {
+            // Node is the path the engine connection names, not a search.
+            let label = tool.name == "node" ? "node (engine connection)" : tool.name
+            lines.append("\(label): \(tool.path ?? "not found")")
+        }
+        return context.redactor(options).apply(
+            CommandOutput(stdout: lines.joined(separator: "\n") + "\n", code: CommandOutput.success))
+    }
+}
+
+// MARK: - reads
+
+public enum ReadsCommand {
+    public struct Location: Codable, Sendable, Equatable {
+        public let path: String
+        public let what: String
+        public let kept: Bool
+    }
+
+    public struct Program: Codable, Sendable, Equatable {
+        public let command: String
+        public let what: String
+    }
+
+    public struct JSONReply: Codable, Sendable, Equatable {
+        public let schemaVersion: Int
+        public let locations: [Location]
+        public let programs: [Program]
+    }
+
+    public static func locations(_ context: CommandContext) -> [Location] {
+        let folder = context.locations.appFolder.path
+        var rows = [Location(path: folder, what: "Warm-up's private folder (folder 700, files 600)", kept: true)]
+        rows += CommandLocations.appFiles.map { Location(path: folder + "/" + $0.name, what: $0.holds, kept: true) }
+        rows.append(
+            Location(
+                path: context.locations.settingsFile, what: "the app's settings (\(AppSettings.suiteName))", kept: true)
+        )
+        if case let .success(binding) = context.binding {
+            rows.append(Location(path: binding.nodePath, what: "Node, which runs the engine (read only)", kept: false))
+            rows.append(Location(path: binding.scriptDirectory, what: "the engine's files (read only)", kept: false))
+        }
+        // `version` and `doctor` look for codex and claude here: only whether the file exists.
+        rows += context.searchPath.map {
+            Location(path: $0, what: "searched for codex and claude (looked up, not opened)", kept: false)
+        }
+        return rows
+    }
+
+    public static let programs: [Program] = [
+        Program(command: "/usr/bin/pmset -g sched", what: "booked wakes, read only (the app and doctor)"),
+        Program(
+            command: "the engine: status, schedule inspect, history",
+            what: "read only (the app, and status when it reads live)"),
+    ]
+
+    public static func run(_ context: CommandContext, options: OutputOptions) -> CommandOutput {
+        let rows = Self.locations(context)
+        if options.json {
+            let reply = JSONReply(schemaVersion: CommandJSON.schemaVersion, locations: rows, programs: Self.programs)
+            return CommandOutput(
+                stdout: CommandJSON.encode(reply, pretty: options.pretty) + "\n", code: CommandOutput.success)
+        }
+        var lines = ["Warm-up reads and keeps:"]
+        lines += rows.map { "  \($0.path): \($0.what)" }
+        lines.append("Programs it runs:")
+        lines += Self.programs.map { "  \($0.command): \($0.what)" }
+        return CommandOutput(stdout: lines.joined(separator: "\n") + "\n", code: CommandOutput.success)
+    }
+}
+
+// MARK: - doctor
+
+public enum DoctorCommand {
+    public struct Check: Codable, Sendable, Equatable {
+        public let name: String
+        public let ok: Bool
+        public let text: String
+        public let fix: String?
+    }
+
+    public struct Wakes: Codable, Sendable, Equatable {
+        /// False when `pmset` could not be read; nothing else is then known.
+        public let read: Bool
+        /// The latest day with a booked wake (yyyy-MM-dd, Mac local).
+        public let lastBookedDay: String?
+        /// Planned warm-ups with no wake booked before them, ISO 8601 with the zone.
+        public let unbooked: [String]
+    }
+
+    public struct JSONReply: Codable, Sendable, Equatable {
+        public let schemaVersion: Int
+        public let ok: Bool
+        public let checks: [Check]
+        public let wakes: Wakes
+    }
+
+    public static let wakesUnreadable = "could not be read"
+    public static let expectedSigner = "Warm-up Dev"
+
+    /// The facts doctor checks that come from outside Core.
+    public struct Probes: Sendable {
+        /// `pmset -g sched` output; nil when the read failed or timed out.
+        public let pmset: String?
+        /// The signing certificate's name of the app this copy sits in; nil when unsigned or unreadable.
+        public let signer: String?
+
+        public init(pmset: String?, signer: String?) {
+            self.pmset = pmset
+            self.signer = signer
+        }
+    }
+
+    public static func run(_ context: CommandContext, probes: Probes, options: OutputOptions) -> CommandOutput {
+        let wakes = Self.wakes(context, pmset: probes.pmset)
+        var checks = Self.engineChecks(context) + Self.toolChecks(context) + Self.folderChecks(context)
+        checks.append(Self.wakeCheck(wakes, context: context))
+        checks.append(Self.signatureCheck(context, signer: probes.signer))
+        checks.append(Self.stringsCheck(CatalogText.catalogCheck()))
+        let ok = checks.allSatisfy(\.ok)
+        let code = ok ? CommandOutput.success : CommandOutput.failure
+        let output: CommandOutput
+        if options.json {
+            let reply = JSONReply(schemaVersion: CommandJSON.schemaVersion, ok: ok, checks: checks, wakes: wakes)
+            output = CommandOutput(stdout: CommandJSON.encode(reply, pretty: options.pretty) + "\n", code: code)
+        } else {
+            var lines: [String] = []
+            for check in checks {
+                lines.append("\(check.ok ? "✓" : "!") \(check.name): \(check.text)")
+                if let fix = check.fix, !check.ok { lines.append("    Fix: \(fix)") }
+            }
+            lines.append(ok ? "No problems found." : "Problems found: \(checks.filter { !$0.ok }.count).")
+            output = CommandOutput(stdout: lines.joined(separator: "\n") + "\n", code: code)
+        }
+        return context.redactor(options).apply(output)
+    }
+
+    static let reconnectFix = "Open Warm-up › Settings › Advanced and reconnect the engine."
+
+    static func engineChecks(_ context: CommandContext) -> [Check] {
+        switch context.binding {
+        case let .failure(issue):
+            return [Check(name: "engine connection", ok: false, text: issue.description, fix: Self.reconnectFix)]
+        case let .success(binding):
+            var checks = [Check(name: "engine connection", ok: true, text: "found", fix: nil)]
+            if let issue = BindingVerifier.checkFiles(nodePath: binding.nodePath, scriptPath: binding.scriptPath) {
+                checks.append(
+                    Check(name: "Node and the engine", ok: false, text: issue.description, fix: Self.reconnectFix))
+            } else if let issue = BindingVerifier.verifyLaunch(binding) {
+                checks.append(
+                    Check(name: "Node and the engine", ok: false, text: issue.description, fix: Self.reconnectFix))
+            } else {
+                checks.append(Check(name: "Node and the engine", ok: true, text: "found and unchanged", fix: nil))
+            }
+            return checks
+        }
+    }
+
+    /// `codex` and `claude` are reported, never required yet.
+    static func toolChecks(_ context: CommandContext) -> [Check] {
+        ["codex", "claude"].map { name in
+            let tool = FoundTool.find(name, in: context.searchPath)
+            return Check(name: name, ok: true, text: tool.path.map { "found at \($0)" } ?? "not found", fix: nil)
+        }
+    }
+
+    /// Warm-up's own folder must be 700 and each of its files 600, owned by this user, and not links.
+    static func folderChecks(_ context: CommandContext) -> [Check] {
+        let folder = context.locations.appFolder.path
+        var info = stat()
+        guard lstat(folder, &info) == 0 else {
+            return [Check(name: "private folder", ok: false, text: "missing: \(folder)", fix: Self.reconnectFix)]
+        }
+        guard (info.st_mode & S_IFMT) == S_IFDIR, info.st_uid == getuid() else {
+            return [Check(name: "private folder", ok: false, text: "not a folder of yours: \(folder)", fix: nil)]
+        }
+        var checks: [Check] = []
+        let mode = info.st_mode & 0o777
+        checks.append(
+            mode == 0o700
+                ? Check(name: "private folder", ok: true, text: "700", fix: nil)
+                : Check(
+                    name: "private folder", ok: false, text: String(format: "%o, should be 700", mode),
+                    fix: "chmod 700 \"\(folder)\""))
+        for file in CommandLocations.appFiles {
+            let path = folder + "/" + file.name
+            var fileInfo = stat()
+            guard lstat(path, &fileInfo) == 0 else { continue }
+            let fileMode = fileInfo.st_mode & 0o777
+            if (fileInfo.st_mode & S_IFMT) != S_IFREG || fileInfo.st_uid != getuid() {
+                checks.append(Check(name: file.name, ok: false, text: "not a regular file of yours", fix: nil))
+            } else if fileMode != 0o600 {
+                checks.append(
+                    Check(
+                        name: file.name, ok: false, text: String(format: "%o, should be 600", fileMode),
+                        fix: "chmod 600 \"\(path)\""))
+            }
+        }
+        return checks
+    }
+
+    /// One `pmset` read judged by `WakeReadiness.plan` against the saved status's projection, in Mac
+    /// local time, as the app does.
+    static func wakes(_ context: CommandContext, pmset: String?) -> Wakes {
+        guard let pmset else { return Wakes(read: false, lastBookedDay: nil, unbooked: []) }
+        guard let saved = context.saved else {
+            let plan = WakeReadiness.plan(pmset: pmset, slots: [])
+            return Wakes(read: true, lastBookedDay: plan.lastBookedDay, unbooked: [])
+        }
+        let slots = WakeReadiness.slots(
+            next: saved.status.next, scheduleZone: saved.status.schedule.zone, projection: saved.projection,
+            local: context.zone)
+        let plan = WakeReadiness.plan(pmset: pmset, slots: slots)
+        var seen = Set<String>()
+        let unbooked = slots.filter { plan.readiness($0.id) == .notScheduled }
+            .compactMap { Self.instant(date: $0.date, time: $0.admission, zone: context.zone) }
+            .filter { $0 > context.now && seen.insert(context.iso($0)).inserted }
+            .sorted()
+            .map { context.iso($0) }
+        return Wakes(read: true, lastBookedDay: plan.lastBookedDay, unbooked: unbooked)
+    }
+
+    static func instant(date: String, time: String, zone: TimeZone) -> Date? {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = zone
+        formatter.dateFormat = "yyyy-MM-dd HH:mm"
+        return formatter.date(from: "\(date) \(time)")
+    }
+
+    /// "Thu 24 Dec" from a yyyy-MM-dd day.
+    static func dayText(_ day: String) -> String {
+        let parser = DateFormatter()
+        parser.locale = Locale(identifier: "en_US_POSIX")
+        parser.timeZone = TimeZone(identifier: "UTC")
+        parser.dateFormat = "yyyy-MM-dd"
+        guard let date = parser.date(from: day) else { return StatusCLI.unknownText }
+        parser.dateFormat = "EEE d MMM"
+        return parser.string(from: date)
+    }
+
+    /// "Sat 5 Dec 13:10" in the Mac's zone.
+    static func momentText(_ iso: String, zone: TimeZone) -> String {
+        guard let date = ISO8601DateFormatter().date(from: iso) else { return StatusCLI.unknownText }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = zone
+        formatter.dateFormat = "EEE d MMM HH:mm"
+        return formatter.string(from: date)
+    }
+
+    static let wakeFix =
+        "Book wakes with scripts/schedule-wakes.sh from the Warm-up repository (it asks for your password)."
+
+    static func wakeCheck(_ wakes: Wakes, context: CommandContext) -> Check {
+        guard wakes.read else { return Check(name: "wakes", ok: false, text: Self.wakesUnreadable, fix: nil) }
+        let booked = wakes.lastBookedDay.map { "booked through \(Self.dayText($0))" } ?? "none booked"
+        guard context.saved != nil else {
+            return Check(
+                name: "wakes", ok: true, text: booked + "; no saved status to check the warm-ups against", fix: nil)
+        }
+        guard !wakes.unbooked.isEmpty else { return Check(name: "wakes", ok: true, text: booked, fix: nil) }
+        let missing = wakes.unbooked.map { Self.momentText($0, zone: context.zone) }.joined(separator: ", ")
+        return Check(name: "wakes", ok: false, text: booked + "; no wake booked before \(missing)", fix: Self.wakeFix)
+    }
+
+    /// The String Catalog check string (D80): its English value proves the catalog was found.
+    static func stringsCheck(_ value: String) -> Check {
+        guard value != CatalogText.checkKey else {
+            return Check(
+                name: "strings", ok: false, text: "the string catalog was not found",
+                fix: "Install a build made by Scripts/package_app.sh.")
+        }
+        return Check(name: "strings", ok: true, text: value, fix: nil)
+    }
+
+    static func signatureCheck(_ context: CommandContext, signer: String?) -> Check {
+        guard context.app.bundlePath != nil else {
+            return Check(
+                name: "signature", ok: true, text: "not checked: this copy is not inside Warm-up.app", fix: nil)
+        }
+        guard let signer else {
+            return Check(
+                name: "signature", ok: false, text: "unsigned or unreadable",
+                fix: "Install a build made by Scripts/package_app.sh.")
+        }
+        guard signer == Self.expectedSigner else {
+            return Check(
+                name: "signature", ok: false, text: "signed by \(signer), not \(Self.expectedSigner)",
+                fix: "Install a build made by Scripts/package_app.sh.")
+        }
+        return Check(name: "signature", ok: true, text: "signed by \(signer)", fix: nil)
+    }
+}

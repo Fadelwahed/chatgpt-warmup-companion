@@ -1,0 +1,55 @@
+{
+  "checks" : [
+    {
+      "name" : "engine connection",
+      "ok" : true,
+      "text" : "found"
+    },
+    {
+      "fix" : "Open Warm-up › Settings › Advanced and reconnect the engine.",
+      "name" : "Node and the engine",
+      "ok" : false,
+      "text" : "Engine binding refused: engine path is not a canonical path"
+    },
+    {
+      "name" : "codex",
+      "ok" : true,
+      "text" : "not found"
+    },
+    {
+      "name" : "claude",
+      "ok" : true,
+      "text" : "not found"
+    },
+    {
+      "fix" : "Open Warm-up › Settings › Advanced and reconnect the engine.",
+      "name" : "private folder",
+      "ok" : false,
+      "text" : "missing: /Users/example/Library/Application Support/local.warmup.menu"
+    },
+    {
+      "name" : "wakes",
+      "ok" : true,
+      "text" : "booked through Wed 18 Nov"
+    },
+    {
+      "name" : "signature",
+      "ok" : true,
+      "text" : "not checked: this copy is not inside Warm-up.app"
+    },
+    {
+      "name" : "strings",
+      "ok" : true,
+      "text" : "The string catalog works."
+    }
+  ],
+  "ok" : false,
+  "schemaVersion" : 1,
+  "wakes" : {
+    "lastBookedDay" : "2026-11-18",
+    "read" : true,
+    "unbooked" : [
+
+    ]
+  }
+}

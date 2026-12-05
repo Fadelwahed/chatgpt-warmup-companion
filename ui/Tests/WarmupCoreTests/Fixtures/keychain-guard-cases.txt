@@ -1,0 +1,8 @@
+// Inert test data for the Keychain guard (F0b D3). Never compiled or run: the guard reads this file as
+// text and must catch every line below.
+SecItemAdd(query as CFDictionary, nil)
+let found = SecItemCopyMatching(query as CFDictionary, &item)
+SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
+SecItemDelete(query as CFDictionary)
+SecKeychainOpen(path, &keychain)
+try await ProcessRunner().run(executable: "/usr/bin/security", arguments: ["find-generic-password"])

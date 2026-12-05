@@ -24,6 +24,14 @@ Notable changes to Warm-up: the engine (`warmup.mjs` and its modules) and the me
 - `scripts/repin-router.sh` re-pins codex-router after it updates itself; it stops on a changed pinned file unless given a review note.
 - The repo pins codex-router 85491891, the revision reviewed on 26 Nov.
 
+### App 0.7.13
+
+- New command line tool `warmctl` (inside the app at `Contents/Helpers/warmctl`): `status` prints the app's saved status with its age (`--fresh` reads live and starts the engine read-only), plus `doctor`, `version` and `reads`; `--json`, `--pretty` and `--redact` on each. `status` exits 0 when it printed a state and 69 when it could not.
+- The app saves its last verified status round as `status-snapshot.json` for the command.
+- Settings › Advanced › "Install command line tool" links the command into a folder on the PATH without an administrator password, never replacing anything; Remove takes away only that link.
+- `ui/Scripts/perf_gate.sh` (Mac only), `package_app.sh --profiling`, a Keychain guard test, a Swift 6 mode test, a String Catalog in `WarmupCore`, and GitHub CI (build, Swift tests, swift-format lint, engine suite on Node 22).
+- First package dependency: apple/swift-argument-parser 1.8.2 (Apache-2.0).
+
 ### App 0.7.12
 
 - The app is signed with a local "Warm-up Dev" certificate instead of ad hoc, so macOS should keep "Open at login" and the notification permission across installs. `ui/Scripts/package_app.sh` stops if the certificate is missing, builds and checks the new app in a temporary folder before replacing the old one, and writes a matching `Warm-up.app.dSYM`; `--adhoc` is for CI only and never replaces an existing app.

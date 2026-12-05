@@ -1,0 +1,65 @@
+{
+  "ageSeconds" : 7200,
+  "readAt" : "2026-11-12T06:00:00+02:00",
+  "schemaVersion" : 1,
+  "source" : "snapshot",
+  "status" : {
+    "accounts" : [
+      {
+        "label" : "Account 1",
+        "state" : "Ready",
+        "usage" : "No usage seen yet"
+      },
+      {
+        "label" : "Account 2",
+        "state" : "Ready",
+        "usage" : "No usage seen yet"
+      }
+    ],
+    "checkedAt" : "2026-11-12T04:00:00Z",
+    "health" : [
+      {
+        "name" : "Background job",
+        "ok" : true,
+        "text" : "running"
+      },
+      {
+        "name" : "Last check-in",
+        "ok" : true,
+        "text" : "none yet"
+      },
+      {
+        "name" : "Router",
+        "ok" : true,
+        "text" : "compatible"
+      },
+      {
+        "name" : "Accounts",
+        "ok" : true,
+        "text" : "2 of 2 on"
+      },
+      {
+        "name" : "Time zone",
+        "ok" : true,
+        "text" : "Asia/Gaza, the Mac's"
+      }
+    ],
+    "next" : "08:00, in 2 h",
+    "state" : "scheduled",
+    "today" : [
+      {
+        "mark" : "upcoming",
+        "time" : "08:00"
+      },
+      {
+        "mark" : "upcoming",
+        "time" : "13:00"
+      },
+      {
+        "mark" : "upcoming",
+        "time" : "18:00"
+      }
+    ],
+    "verdict" : "All good · next 08:00"
+  }
+}

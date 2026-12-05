@@ -22,7 +22,7 @@ Built from work order F0b. One new control in Settings.
 - **Checks for later work.** `Scripts/perf_gate.sh` (the Mac only) times the release command (every run under 0.3 s, no child process) and three core functions (median under 50 ms). `package_app.sh --profiling` makes `Warm-up (Profiling).app` for Instruments, never to install. Tests fail on any Keychain call or `/usr/bin/security` in the code, and on a Swift language mode below 6. GitHub CI builds, runs the Swift tests, lints and runs the engine suite on Xcode 26.6.
 - **Strings.** New strings go into the String Catalog in `WarmupCore`, which the app and the command both load.
 - **One dependency.** [swift-argument-parser](https://github.com/apple/swift-argument-parser) 1.8.2 (Apache-2.0) for the command; its licence ships in the app.
-- **Tests.** 453 Swift tests pass (395 before). Not yet seen on screen.
+- **Tests.** 456 Swift tests pass (395 before). Not yet seen on screen.
 
 ## Version 0.7.12 (5 December 2026): foundations
 

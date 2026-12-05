@@ -70,8 +70,9 @@ swift build -c release --product WarmupMenu
 swift build -c release --product "$HELPER"
 BIN_DIR="$(swift build -c release --show-bin-path)"
 BIN="$BIN_DIR/WarmupMenu"
-# Core's resource bundle (the String Catalog). Both the app and Contents/Helpers/warmctl find it in
-# Contents/Resources through Bundle.module: the helper sees the app as its main bundle.
+# Core's resource bundle (the String Catalog) goes to Contents/Resources. The app finds it there as its
+# main bundle's resources; the helper is its own main bundle, so CatalogText.candidates also looks in the
+# enclosing app's Contents/Resources (D80).
 CORE_BUNDLE="$BIN_DIR/WarmupMenu_WarmupCore.bundle"
 if [ ! -d "$CORE_BUNDLE" ]; then
     echo "Core's resource bundle is missing from the build ($CORE_BUNDLE); nothing in $OUT was changed." >&2

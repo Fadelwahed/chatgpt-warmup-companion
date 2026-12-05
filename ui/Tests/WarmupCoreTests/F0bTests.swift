@@ -570,6 +570,21 @@ extension StatusCommandLinePairing {
         }
     }
 
+    @Test func shortNicknamesReplaceWholeWordsAndNeverJSONKeys() async throws {
+        let names = AccountNames(names: ["enr_01": "ok", "enr_02": "A"])
+        let redactor = Redactor(order: ["enr_01", "enr_02"], names: names, active: true)
+        #expect(redactor.apply("ok, A and Account all") == "Account 1, Account 2 and Account all")
+        #expect(
+            redactor.applyJSON(#"{"ok" : true, "text" : "ok is A", "name" : "ok"}"#)
+                == #"{"ok" : true, "text" : "Account 1 is Account 2", "name" : "Account 1"}"#)
+        let context = F0b.context(saved: try F0b.saved(), names: names)
+        let json = DoctorCommand.run(
+            context, probes: DoctorCommand.Probes(pmset: nil, signer: nil),
+            options: OutputOptions(json: true, redact: true))
+        let reply = try JSONDecoder().decode(DoctorCommand.JSONReply.self, from: Data(json.stdout.utf8))
+        #expect(!reply.checks.isEmpty)
+    }
+
     @Test func theAppsHideSwitchAppliesWithoutRedact() async throws {
         let names = AccountNames(names: ["enr_01": F0b.nickname])
         let context = F0b.context(
@@ -673,11 +688,27 @@ extension StatusCommandLinePairing {
 @Suite struct WarmctlLocations {
     @Test func homeComesFromHOMEElseTheAccount() {
         let temporary = CommandLocations.resolve(environment: ["HOME": "/tmp/x/"], accountHome: "/Users/me")
-        #expect(temporary == CommandLocations(home: "/tmp/x", isAccountHome: false))
+        #expect(temporary == CommandLocations(home: "/tmp/x", isAccountHome: false, accountHome: "/Users/me"))
         let own = CommandLocations.resolve(environment: [:], accountHome: "/Users/me")
-        #expect(own == CommandLocations(home: "/Users/me", isAccountHome: true))
+        #expect(own == CommandLocations(home: "/Users/me", isAccountHome: true, accountHome: "/Users/me"))
         #expect(CommandLocations.resolve(environment: ["HOME": "relative"], accountHome: nil) == nil)
         #expect(own?.appFolder.path == "/Users/me/Library/Application Support/local.warmup.menu")
+    }
+
+    @Test func anEmptyOrRelativeHOMENeverFallsBackToTheAccount() {
+        #expect(CommandLocations.resolve(environment: ["HOME": ""], accountHome: "/Users/me") == nil)
+        #expect(CommandLocations.resolve(environment: ["HOME": "tmp/x"], accountHome: "/Users/me") == nil)
+    }
+
+    @Test func underAnotherHomePATHEntriesInTheAccountHomeAreLeftOut() {
+        let path = "/Users/me/.local/bin:/usr/bin:/Users/me:/Users/meow/bin"
+        let other = CommandLocations(home: "/tmp/x", isAccountHome: false, accountHome: "/Users/me")
+        #expect(
+            other.toolSearchPath(path: path) == [
+                "/usr/bin", "/Users/meow/bin", "/opt/homebrew/bin", "/usr/local/bin", "/tmp/x/.local/bin",
+            ])
+        let own = CommandLocations(home: "/Users/me", isAccountHome: true, accountHome: "/Users/me")
+        #expect(own.toolSearchPath(path: path).first == "/Users/me/.local/bin")
     }
 
     @Test func settingsUnderAnotherHomeComeFromItsPlist() throws {

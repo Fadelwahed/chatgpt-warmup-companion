@@ -43,17 +43,34 @@ public struct CommandLocations: Sendable, Equatable {
     /// True when `home` is the account's own home: the settings are then read from the app's domain
     /// by name; otherwise from the plist file under `home`.
     public let isAccountHome: Bool
+    /// The account's own home, kept so a run under another home can leave it alone (PATH entries).
+    public let accountHome: String?
 
-    public init(home: String, isAccountHome: Bool) {
+    public init(home: String, isAccountHome: Bool, accountHome: String? = nil) {
         self.home = home
         self.isAccountHome = isAccountHome
+        self.accountHome = accountHome
     }
 
+    /// A `HOME` that is set but empty or relative gives nil (exit 69): a run meant to be kept apart must
+    /// never fall back to the account's real home.
     public static func resolve(environment: [String: String], accountHome: String?) -> CommandLocations? {
-        let candidate = environment["HOME"].flatMap { $0.hasPrefix("/") ? $0 : nil } ?? accountHome
-        guard let raw = candidate, raw.hasPrefix("/") else { return nil }
+        if let given = environment["HOME"], !given.hasPrefix("/") { return nil }
+        guard let raw = environment["HOME"] ?? accountHome, raw.hasPrefix("/") else { return nil }
         let home = raw.count > 1 && raw.hasSuffix("/") ? String(raw.dropLast()) : raw
-        return CommandLocations(home: home, isAccountHome: home == accountHome)
+        return CommandLocations(home: home, isAccountHome: home == accountHome, accountHome: accountHome)
+    }
+
+    /// The folders searched for tools: `PATH`, then the usual install folders. Under another home, a
+    /// `PATH` entry inside the account's own home is left out, so nothing there is looked at.
+    public func toolSearchPath(path: String?) -> [String] {
+        let fromPath = (path ?? "").split(separator: ":").map(String.init).filter { entry in
+            guard !self.isAccountHome, let own = self.accountHome, own != "/" else { return true }
+            return entry != own && !entry.hasPrefix(own + "/")
+        }
+        let extra = ["/opt/homebrew/bin", "/usr/local/bin", self.home + "/.local/bin"]
+        var seen = Set<String>()
+        return (fromPath + extra).filter { $0.hasPrefix("/") && seen.insert($0).inserted }
     }
 
     public var appFolder: URL {
@@ -142,12 +159,44 @@ public struct Redactor: Sendable, Equatable {
         self.replacements = pairs.filter { !$0.0.isEmpty }.sorted { $0.0.count > $1.0.count }
     }
 
+    /// Replaces whole words only, so a short nickname ("A", "ok") never changes part of another word.
     public func apply(_ text: String) -> String {
-        self.replacements.reduce(text) { $0.replacingOccurrences(of: $1.0, with: $1.1) }
+        self.replacements.reduce(text) { result, pair in
+            let name = NSRegularExpression.escapedPattern(for: pair.0)
+            let pattern = "(?<![\\p{L}\\p{N}_])" + name + "(?![\\p{L}\\p{N}_])"
+            guard let regex = try? NSRegularExpression(pattern: pattern) else { return result }
+            return regex.stringByReplacingMatches(
+                in: result, range: NSRange(result.startIndex..., in: result),
+                withTemplate: NSRegularExpression.escapedTemplate(for: pair.1))
+        }
     }
 
-    public func apply(_ output: CommandOutput) -> CommandOutput {
-        CommandOutput(stdout: self.apply(output.stdout), stderr: output.stderr.map(self.apply), code: output.code)
+    /// In JSON only string values change, never keys, so the shape stays parseable.
+    static let jsonString = try! NSRegularExpression(pattern: #""((?:[^"\\]|\\.)*)"(\s*:)?"#)
+
+    public func applyJSON(_ text: String) -> String {
+        guard !self.replacements.isEmpty else { return text }
+        var result = ""
+        var cursor = text.startIndex
+        for match in Self.jsonString.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+            guard let whole = Range(match.range, in: text), let inner = Range(match.range(at: 1), in: text) else {
+                continue
+            }
+            result += text[cursor..<whole.lowerBound]
+            if match.range(at: 2).location != NSNotFound {
+                result += text[whole]
+            } else {
+                result += "\"" + self.apply(String(text[inner])) + "\""
+            }
+            cursor = whole.upperBound
+        }
+        return result + text[cursor...]
+    }
+
+    public func apply(_ output: CommandOutput, json: Bool = false) -> CommandOutput {
+        CommandOutput(
+            stdout: json ? self.applyJSON(output.stdout) : self.apply(output.stdout),
+            stderr: output.stderr.map(self.apply), code: output.code)
     }
 }
 
@@ -190,10 +239,7 @@ public struct CommandContext: Sendable {
     ) -> CommandContext {
         let binding: Result<EngineBinding, BindingIssue>
         do { binding = .success(try locations.bindingStore.load()) } catch { binding = .failure(error) }
-        let pathDirectories = (environment["PATH"] ?? "").split(separator: ":").map(String.init)
-        let extra = ["/opt/homebrew/bin", "/usr/local/bin", locations.home + "/.local/bin"]
-        var seen = Set<String>()
-        let search = (pathDirectories + extra).filter { $0.hasPrefix("/") && seen.insert($0).inserted }
+        let search = locations.toolSearchPath(path: environment["PATH"])
         return CommandContext(
             locations: locations, settings: CommandSettings.load(locations), binding: binding,
             saved: locations.snapshotStore.load(), names: locations.namesStore.load(),
@@ -294,7 +340,7 @@ public enum StatusCommand {
             let snapshot = await reader?.read()
             output = Self.print(snapshot, source: .live, readAt: context.now, context: context, options: options)
         }
-        return context.redactor(options).apply(output)
+        return context.redactor(options).apply(output, json: options.json)
     }
 
     /// One renderer (`StatusCLI.render`), rendered as of `readAt`, under the age line.
@@ -373,7 +419,8 @@ public enum VersionCommand {
                 engineBuild: binding?.engineBuild, tools: tools)
             return context.redactor(options).apply(
                 CommandOutput(
-                    stdout: CommandJSON.encode(reply, pretty: options.pretty) + "\n", code: CommandOutput.success))
+                    stdout: CommandJSON.encode(reply, pretty: options.pretty) + "\n", code: CommandOutput.success),
+                json: true)
         }
         var lines = ["\(CommandName.binary) \(Self.version)"]
         if let version = context.app.version {
@@ -517,7 +564,7 @@ public enum DoctorCommand {
             lines.append(ok ? "No problems found." : "Problems found: \(checks.filter { !$0.ok }.count).")
             output = CommandOutput(stdout: lines.joined(separator: "\n") + "\n", code: code)
         }
-        return context.redactor(options).apply(output)
+        return context.redactor(options).apply(output, json: options.json)
     }
 
     static let reconnectFix = "Open Warm-up › Settings › Advanced and reconnect the engine."

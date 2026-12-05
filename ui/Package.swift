@@ -7,7 +7,7 @@ import PackageDescription
 let package = Package(
     name: "WarmupMenu",
     platforms: [
-        .macOS(.v15),
+        .macOS(.v26),
     ],
     products: [
         .executable(name: "WarmupMenu", targets: ["WarmupMenu"]),

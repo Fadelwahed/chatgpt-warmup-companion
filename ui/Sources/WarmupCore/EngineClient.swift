@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Why a reply could not be accepted. None of these is ever shown as success.
 public enum ClientIssue: Error, Equatable, Sendable, CustomStringConvertible {
@@ -123,7 +124,13 @@ public actor EngineClient {
     public func read<Payload: Decodable & Sendable>(_ command: EngineCommand, as type: Payload.Type) async -> Result<EngineReply<Payload>, ClientIssue> {
         guard !command.isMutation else { return .failure(.invalidCommand) }
         let startedAt = self.unknownGeneration
+        let clock = ContinuousClock(), start = clock.now
+        let signpost = Log.signposter.beginInterval(
+            "engine.read", id: Log.signposter.makeSignpostID(), "\(command.engineName, privacy: .public)")
         let result = await self.invoke(command, as: type)
+        let fields = Self.logFields(command, result, elapsed: clock.now - start)
+        Log.signposter.endInterval("engine.read", signpost, "\(fields, privacy: .public)")
+        Log.engine.log(level: Self.logLevel(result), "read \(fields, privacy: .public)")
         // Only a fresh, valid, ready status that began after the unknown outcome reconciles it.
         if command == .status, case let .success(reply) = result, reply.envelope.outcome == "ready", startedAt == self.unknownGeneration {
             self.needsReconcile = false
@@ -154,6 +161,27 @@ public actor EngineClient {
         }
     }
 
+    /// The read's log line: command, allow-listed outcome and reason codes or the issue's case, duration.
+    private static func logFields<Payload>(
+        _ command: EngineCommand, _ result: Result<EngineReply<Payload>, ClientIssue>, elapsed: Duration
+    ) -> String {
+        switch result {
+        case let .success(reply):
+            Log.engineFields(
+                command: command.engineName, outcome: reply.envelope.outcome, reason: reply.envelope.reason, issue: nil,
+                elapsed: elapsed)
+        case let .failure(issue):
+            Log.engineFields(command: command.engineName, outcome: nil, reason: nil, issue: issue, elapsed: elapsed)
+        }
+    }
+
+    private static func logLevel<Payload>(_ result: Result<EngineReply<Payload>, ClientIssue>) -> OSLogType {
+        switch result {
+        case let .success(reply): Log.engineLevel(outcome: reply.envelope.outcome, issue: nil)
+        case let .failure(issue): Log.engineLevel(outcome: nil, issue: issue)
+        }
+    }
+
     private func recordUnknown() {
         self.needsReconcile = true
         self.unknownGeneration += 1
@@ -176,6 +204,30 @@ public actor EngineClient {
         home: String? = EngineEnvironment.currentUserHome()
     ) async -> Result<(Envelope, EngineStatus), ClientIssue> {
         guard let home else { return .failure(.environmentUnavailable) }
+        let clock = ContinuousClock(), start = clock.now
+        let signpost = Log.signposter.beginInterval(
+            "engine.read", id: Log.signposter.makeSignpostID(), "status")
+        let result = await Self.provisionalRead(nodePath: nodePath, scriptPath: scriptPath, runner: runner, home: home)
+        let elapsed = clock.now - start
+        let fields: String
+        let level: OSLogType
+        switch result {
+        case let .success((envelope, _)):
+            level = Log.engineLevel(outcome: envelope.outcome, issue: nil)
+            fields = Log.engineFields(
+                command: "status", outcome: envelope.outcome, reason: envelope.reason, issue: nil, elapsed: elapsed)
+        case let .failure(issue):
+            level = Log.engineLevel(outcome: nil, issue: issue)
+            fields = Log.engineFields(command: "status", outcome: nil, reason: nil, issue: issue, elapsed: elapsed)
+        }
+        Log.signposter.endInterval("engine.read", signpost, "\(fields, privacy: .public)")
+        Log.engine.log(level: level, "provisional read \(fields, privacy: .public)")
+        return result
+    }
+
+    private static func provisionalRead(
+        nodePath: String, scriptPath: String, runner: ProcessRunner, home: String
+    ) async -> Result<(Envelope, EngineStatus), ClientIssue> {
         let output: ProcessOutput
         do {
             output = try await runner.run(

@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Raw result of one engine child process. Captures are already cut to their limits.
 public struct ProcessOutput: Sendable, Equatable {
@@ -71,6 +72,30 @@ public struct ProcessRunner: Sendable {
     public init() {}
 
     public func run(
+        executable: String,
+        arguments: [String],
+        environment: [String: String],
+        workingDirectory: String,
+        timeout: Duration?,
+        terminateOnOverflow: Bool
+    ) async throws -> ProcessOutput {
+        let clock = ContinuousClock(), start = clock.now
+        let signpost = Log.signposter.beginInterval("process.run", id: Log.signposter.makeSignpostID())
+        var output: ProcessOutput?
+        defer {
+            // One line per child: exit status, flags and duration; never arguments, paths or output.
+            let fields = Log.processFields(output, elapsed: clock.now - start)
+            Log.signposter.endInterval("process.run", signpost, "\(fields, privacy: .public)")
+            Log.process.log(level: Log.processLevel(output), "child \(fields, privacy: .public)")
+        }
+        let result = try await self.launch(
+            executable: executable, arguments: arguments, environment: environment,
+            workingDirectory: workingDirectory, timeout: timeout, terminateOnOverflow: terminateOnOverflow)
+        output = result
+        return result
+    }
+
+    private func launch(
         executable: String,
         arguments: [String],
         environment: [String: String],

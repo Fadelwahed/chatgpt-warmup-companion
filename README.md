@@ -24,7 +24,7 @@ It has two parts:
 
 ## Requirements
 
-- **A Mac with Apple silicon**, on macOS 15 or later. The engine accepts only Homebrew's `node@22` at `/opt/homebrew/opt/node@22/bin/node`, which is the Apple silicon path.
+- **A Mac with Apple silicon**, on macOS 15 or later (the menu-bar app needs macOS 26 or later). The engine accepts only Homebrew's `node@22` at `/opt/homebrew/opt/node@22/bin/node`, which is the Apple silicon path.
 - **A home folder whose path has no spaces.** The LaunchAgent check can't yet handle a space in the engine's path.
 - **Node 22.19 or later from Homebrew:**
 
@@ -120,7 +120,7 @@ With the lid closed on battery, a booked wake lasts only about 30 seconds; plugg
 
 ## Install the app
 
-The app is optional. Without it, everything still works from the command line.
+The app is optional. Without it, everything still works from the command line. It needs macOS 26 or later and a local "Warm-up Dev" signing certificate ([Signing certificate](#signing-certificate)).
 
 ```sh
 cd ui
@@ -128,7 +128,7 @@ swift build
 Scripts/package_app.sh "$HOME/Applications"
 ```
 
-This builds `Warm-up.app` and signs it ad hoc for your Mac only, so don't copy it to another Mac. Before the app runs any command, link it to your engine. Quit the app if it is open, then:
+This builds `Warm-up.app` and signs it with your "Warm-up Dev" certificate, for your Mac only, so don't copy it to another Mac. Because every build is signed with the same certificate, macOS should keep "Open at login" and the notification permission across updates. If the certificate is missing, the script stops before building anything. The new app is built, signed and checked in a temporary folder first; if any step fails, the app already in `~/Applications` is left untouched. The script also writes `Warm-up.app.dSYM` (debug symbols) next to the app. Before the app runs any command, link it to your engine. Quit the app if it is open, then:
 
 1. Read the engine's build digest:
 
@@ -152,6 +152,18 @@ This builds `Warm-up.app` and signs it ad hoc for your Mac only, so don't copy i
    ```
 
 The link is saved in `~/Library/Application Support/local.warmup.menu/engine-binding.json`. It holds only the Node path, the script path, the build digest and the install ID: no accounts and no secrets. If the engine's files ever change, the app shows **Setup required** and only reads status until you link it again. That way an engine replaced by mistake can't take orders from the app. [`ui/README.md`](ui/README.md) describes every screen, the alerts and the app's known limits.
+
+
+### Signing certificate
+
+Make it once, before the first install:
+
+1. Open Keychain Access and choose Keychain Access › Certificate Assistant › Create a Certificate.
+2. Name it `Warm-up Dev`, set Identity Type to Self-Signed Root and Certificate Type to Code Signing, then click Create.
+3. Open the new certificate, expand Trust and set Code Signing to Always Trust (macOS asks for your password).
+4. Check that `security find-identity -v -p codesigning` lists `"Warm-up Dev"`.
+5. The first signing asks for your login password so `codesign` can use the key; choose Always Allow.
+6. Export the certificate with its private key as a `.p12` file and keep that backup off the Mac. If the certificate is lost, a new one counts as a new app for macOS once.
 
 ## Everyday use
 

@@ -32,6 +32,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: StatusItemController?
     private var alerts: AlertController?
     private var mainMenu: MainMenu?
+    #if DEBUG
+        private let watchdog = MainThreadWatchdog()
+    #endif
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // A second copy hands over to the first. Correctness never depends on this: engine
@@ -44,6 +47,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         NSApp.setActivationPolicy(.accessory)
+        #if DEBUG
+            self.watchdog.start()  // logs main-thread stalls over 0.5 s; debug builds only
+        #endif
         let model = AppModel(store: BindingStore.defaultStore())
         let alerts = AlertController(model: model)
         let window = MainWindowController(model: model, alerts: alerts)

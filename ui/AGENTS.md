@@ -1,25 +1,34 @@
 # Warm-up menu app (ui/)
 
-Swift package `WarmupMenu`: targets `WarmupCore` (logic, tested), `WarmupMenu` (AppKit/SwiftUI shell), `WarmupCoreTests`. macOS 15+, Swift tools 6.2, no dependencies. Keep it dependency-free.
+Swift package `WarmupMenu`. Targets: `WarmupCore` (logic, tested), `WarmupMenu` (the AppKit and SwiftUI app), `WarmupCoreTests`. macOS 26 or later; Swift tools 6.2, Swift 6 language mode. Dependencies: none.
 
 ## Build and test
 
-- Toolchain: Xcode-beta (`xcode-select -p` → `/Applications/Xcode-beta.app/Contents/Developer`). With it, `swift test` needs no plugin-path flags.
-- Build: `swift build` (or MobileBuildMCP `swift_package_build`, packagePath = this folder).
-- Test: `Scripts/test.sh` / `swift test` (or MobileBuildMCP `swift_package_test`). All Swift Testing tests must pass (379 on 2026-12-01, app 0.7.11).
-- `WarmupMenu --status` / `--json` read the live engine: never run them in tests or from a dev build without Fadel's OK.
-- Stage the app: `Scripts/package_app.sh /ABSOLUTE/OUT`. It signs ad hoc and never installs or launches.
-- After building or testing in the checkout, delete `ui/.build` so the tree matches its recorded hashes.
+- Build: `swift build` in this folder.
+- Test: `Scripts/test.sh` or `swift test`. All tests must pass.
+- Also run, on its own: `xcrun swift-format lint <changed files>`.
+- `WarmupMenu --status` and `--json` read the live engine on the machine they run on. Tests never run them against a real installation.
+- Stage the app: `Scripts/package_app.sh /ABSOLUTE/OUT`. It signs with the local "Warm-up Dev" certificate and stops if that certificate is missing (`--adhoc` is for CI only). It never installs or launches anything.
+- After building or testing, delete `.build`.
 
 ## Style
 
-- 4-space indent; `.swift-format` holds the settings. Lint only the files you changed: `xcrun swift-format lint <files>` (it picks up `.swift-format` from this folder). Do not reformat untouched files.
-- Logic goes in `WarmupCore` with a test; `WarmupMenu` stays a thin shell.
-- macOS `Table` cells do not receive `@EnvironmentObject` (0.4 crashed on Accounts): pass the model in as `@ObservedObject`. UI tests cover only Core, so open every tab of a new build before handover.
-- A control that mutates without a dialog must send the value the user clicked (`Binding` set's new value), never a flip of the last read state (0.5 review High).
-- `WarmupCore` runs only the allowlisted engine commands (`EngineCommand`); never add a shell or free-form argument path.
+- 4-space indent; `.swift-format` holds the settings. Lint only the files you changed; do not reformat untouched files.
+- Logic goes in `WarmupCore` with a test; `WarmupMenu` stays thin.
+- New SwiftUI models use `@Observable`. The existing `AppModel` is an `ObservableObject`: code that reads it uses `@EnvironmentObject` or `@ObservedObject`. macOS `Table` cells do not receive environment objects, so pass the model in as `@ObservedObject` (an earlier version crashed on the Accounts page).
+- Every new user-facing string passes the plain-wording tests (`Fixes051`, `FixesTests`).
+- Log with `os.Logger` (one subsystem, one category per area) and always through `Log.redact`; put a signpost around every engine read, child program and page build.
+- A control that changes something without a dialog sends the value the user clicked (a `Binding` setter's new value), never a flip of the last value read.
+- Standard components only (sidebar, toolbar, inspector, sheets); no glass on content; nothing important only on hover; every reading shows its age; anything computed says "estimate". UI tests cover only Core, so open every page of a new build before handing it over.
 
-## Boundaries
+## Safety rules in code
 
-- The live engine, LaunchAgent and `~/Applications/Warm-up.app` are Fadel's host install: no installing, launching or launchctl changes without Fadel's OK.
+- `WarmupCore` runs only the allowlisted engine commands (`EngineCommand`). Never add a shell or a free-form argument path.
+- Never open, read, copy or write a sign-in file; never store a token; no Keychain items.
+- No screen element ranks accounts, recommends one, or names the one with the most room. Facts per account are fine.
+- No network request from the app's own code, except a future update check.
+- Our files: folders 700, files 600, written to a new file and then swapped in.
+
+## Contributions
+
 - Third-party code keeps its notice in `NOTICE.md` and `LICENSES/`.

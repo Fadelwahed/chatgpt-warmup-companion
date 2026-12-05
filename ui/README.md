@@ -12,6 +12,16 @@ A native macOS menu-bar companion for the existing Warm-up CLI. The CLI and its 
 - **Schedule:** today plus six days from `schedule inspect`, with weekday exclusions, repeated or nonexistent DST minutes and the next admission. Selecting a slot runs `schedule inspect --slot`. The detail separates whether a request was sent, whether a response was confirmed and the guidance. It always shows "Usage window effect unverified". **Copy redacted summary** copies reason codes and times only: no installation ID, account IDs or tokens.
 - **Accounts:** rows from `list`, which reads Router's registry without credentials or network.
 
+## Version 0.7.12 (5 December 2026): foundations
+
+Built from work order F0a. Nothing on screen changes.
+
+- **Signing.** The app is signed with the local "Warm-up Dev" certificate instead of ad hoc, so macOS should keep "Open at login" and the notification permission across installs. `Scripts/package_app.sh` stops if the certificate is missing, builds and checks the new app in a temporary folder before replacing the old one, and writes `Warm-up.app.dSYM` with a matching UUID. `--adhoc` is for CI only and never replaces an existing app.
+- **macOS 26.** The app needs macOS 26 or later.
+- **Logging.** The app logs through `os.Logger` (subsystem `local.warmup.menu`) with one redaction point; engine codes outside a fixed list are logged as `other`. A routine engine read and its child program log only at debug level, which is not stored unless the log is streamed; failures are kept. Signposts mark each engine read, child program and page build. Debug builds log main-thread stalls longer than half a second.
+- **Code.** The pages' 1,960-line `Panes.swift` is split into one file per page under `Sources/WarmupMenu/Panes/`, with no change inside any view.
+- **Tests.** 395 Swift tests pass (379 before). Not yet seen on screen.
+
 ## Version 0.7.11 (1 December 2026): the later retry
 
 Built from work order 148, for engine 1.3.0.
@@ -326,19 +336,20 @@ That step checks file ownership and modes, runs read-only `status` through exact
 
 ## Build, test, stage
 
-Requires the Swift 6.2+ toolchain. Verified with Command Line Tools Swift 6.4.2 and SDK 27.2 on arm64 macOS 27.3. The minimum OS is macOS 15, matching the donor manifest. It has not been tested on macOS 15 itself.
+Requires the Swift 6.2+ toolchain. Verified with Xcode 27.2 (27B5028f, Swift 6.4) on arm64 macOS 27.3. The app needs macOS 26 or later. It has not been tested on macOS 26 itself.
 
 ```sh
 swift build
 Scripts/test.sh                       # Swift Testing via `swift test` (Xcode toolchain; see AGENTS.md)
-Scripts/package_app.sh /ABSOLUTE/OUT   # stages Warm-up.app, ad-hoc signed, never installed or launched
+Scripts/package_app.sh /ABSOLUTE/OUT   # stages Warm-up.app signed with "Warm-up Dev", plus its .dSYM; never installs or launches
+Scripts/tests/test_package_failures.sh # failure paths: missing certificate, --adhoc, forced signing failure
 ```
 
 The Swift tests decode `../test/fixtures/ui/*.json`. The Node suite (`test/ui-fixtures.test.mjs`) proves those fixtures equal real engine output for synthetic installations. After an intentional engine contract change, regenerate them with `tools/extract-ui-fixtures.mjs`, as described in that file, and review the diff.
 
 ## Install, update and remove
 
-- **Install:** copy the staged `Warm-up.app` to a location you control, run the provisioning step and open the app.
+- **Install:** first make the "Warm-up Dev" signing certificate ([steps in the main README](../README.md#signing-certificate)); the packaging script stops without it. Stage `Warm-up.app` into a location you control, run the provisioning step and open the app. The app is signed with that certificate, not ad hoc. A failed build or signing leaves the app already in the output folder untouched.
 - **Update:** quit the app, replace the bundle, and reprovision only if the engine changed.
 - **Remove:** quit the app, delete the bundle and `~/Library/Application Support/local.warmup.menu`.
 
@@ -348,7 +359,7 @@ Removing the app never changes the engine, its schedule or the LaunchAgent.
 
 - Accessibility, light/dark and keyboard behavior use native controls and system colors. Version 0.2 was launched on the host on 21 November 2026 and its Status, Schedule and Accounts tabs were checked by screenshot in light mode; it has not yet been run under VoiceOver or in dark mode. The window and menu logic (AppModel, StatusItemController, AppMain) has no automated tests. The core it calls does.
 - Shared state uses `ObservableObject` property wrappers; views use `@State` for local state (the Xcode-beta toolchain ships the macro plugin). Moving to `@Observable` is planned, not done.
-- Distribution is local only. The app is ad-hoc signed, with no notarization or updater, so `spctl` rejects it. It runs locally because it has no quarantine attribute; don't download or AirDrop the bundle.
+- Distribution is local only. The app is signed with the local self-signed "Warm-up Dev" certificate, with no notarization or updater, so `spctl` rejects it. It runs locally because it has no quarantine attribute; don't download or AirDrop the bundle.
 - Closing the window returns Warm-up to a menu-bar-only app; reopen the window from the menu.
 - Increment B (vacations, scheduled accounts, one undo and daily caps) needs engine 1.2. Increment C is the Last 7 days report (seven days, from the 50 most recent history rows); a longer report needs a larger engine history read.
 - Alerts are armed with the Mac wall-clock time. If the clock is stepped backward after alerts start, problems recorded in that window can be treated as pre-existing and not announced.
@@ -358,7 +369,7 @@ Removing the app never changes the engine, its schedule or the LaunchAgent.
 - A batch rebuilt from `history` is timed by its last account row, not its finalization. A batch whose last row was saved just before alerts started and that finished just after is treated as pre-existing.
 - If the alert outbox file cannot be written, macOS also refuses the notification, and the app then stays closed for more than 7 days, the 7-day relaunch limit can skip that alert. A failing disk is outside what the app can make durable.
 - The alert outbox holds 200 owed slots. If more than 200 alerts stay undelivered (notifications refused for weeks), the extra ones are kept only in memory and the app shows "Alerts could not be saved"; quitting and then staying closed for more than 7 days can skip them. Zone labels come from the status the app read when the problem was found, so a slot first seen after a time-zone change carries the new zone.
-- Alerts are tested on fixtures only. Notification permission and delivery for this ad-hoc signed bundle have not been checked on the host.
+- Alerts are tested on fixtures only. Notification permission and delivery for this bundle, signed with the local "Warm-up Dev" certificate, have not been checked on the host.
 - Run Anyway needs an engine that advertises `scoped_slot_overlap` (engine 1.1), so the override covers only the time the warning named. With an older engine the app sends no override and asks you to wait until the scheduled warm-up has run.
 - The launch-time check and the engine launch are separate steps. A process running as you that rewrites the engine between them is outside what the app can prevent; the engine install's own file permissions are the boundary.
 - On a daylight-saving fall-back day, an admission time inside the repeated hour occurs twice. Engine 1.1 reports the selected instant (`next.at`) and the countdown and wake check use it; with engine 1.0 they can name the first occurrence while the engine waits for the second.

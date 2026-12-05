@@ -129,17 +129,26 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         let tabs = NSTabViewController()
         tabs.tabStyle = .unspecified
         for tab in Self.sidebarTabs {
-            let view: AnyView =
+            let page: Log.Page =
                 switch tab {
-                case .status:
-                    AnyView(
-                        StatusPane(
-                            openSchedule: { [weak self] in self?.show(tab: .schedule) },
-                            openSettings: { [weak self] in self?.show(tab: .settings) }))
-                case .schedule: AnyView(SchedulePane())
-                case .accounts, .settings: AnyView(AccountsPane())
+                case .status: .overview
+                case .schedule: .schedule
+                case .accounts, .settings: .accounts
                 }
-            let hosting = self.hosted(view, minWidth: Self.paneMinWidth)
+            // The signpost spans building the root view and hosting it, each time a page is built.
+            let hosting = Log.building(page) {
+                let view: AnyView =
+                    switch tab {
+                    case .status:
+                        AnyView(
+                            StatusPane(
+                                openSchedule: { [weak self] in self?.show(tab: .schedule) },
+                                openSettings: { [weak self] in self?.show(tab: .settings) }))
+                    case .schedule: AnyView(SchedulePane())
+                    case .accounts, .settings: AnyView(AccountsPane())
+                    }
+                return self.hosted(view, minWidth: Self.paneMinWidth)
+            }
             hosting.title = tab.label
             hosting.preferredContentSize = Self.paneSize
             let item = NSTabViewItem(viewController: hosting)
@@ -192,7 +201,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
     }
 
     private func makeSettingsWindow() {
-        let hosting = self.hosted(SettingsPane(), minWidth: 480)
+        let hosting = Log.building(.settings) { self.hosted(SettingsPane(), minWidth: 480) }
         hosting.preferredContentSize = Self.settingsSize
         let window = NSWindow(contentViewController: hosting)
         window.title = "Settings"

@@ -24,6 +24,13 @@ Notable changes to Warm-up: the engine (`warmup.mjs` and its modules) and the me
 - `scripts/repin-router.sh` re-pins codex-router after it updates itself; it stops on a changed pinned file unless given a review note.
 - The repo pins codex-router 85491891, the revision reviewed on 26 Nov.
 
+### App 0.7.12
+
+- The app is signed with a local "Warm-up Dev" certificate instead of ad hoc, so macOS should keep "Open at login" and the notification permission across installs. `ui/Scripts/package_app.sh` stops if the certificate is missing, builds and checks the new app in a temporary folder before replacing the old one, and writes a matching `Warm-up.app.dSYM`; `--adhoc` is for CI only and never replaces an existing app.
+- The app needs macOS 26 or later.
+- The app logs through `os.Logger` with one redaction point and signposts around engine reads, child programs and page builds; debug builds log main-thread stalls over half a second.
+- `Panes.swift` is split into one file per page; nothing on screen changes.
+
 ### App 0.7.11
 
 - Last 7 days and the weekly report mark a retried time by the retry's result, so a retry that confirmed no longer shows "Had problems".

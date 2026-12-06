@@ -12,6 +12,18 @@ A native macOS menu-bar companion for the existing Warm-up CLI. The CLI and its 
 - **Schedule:** today plus six days from `schedule inspect`, with weekday exclusions, repeated or nonexistent DST minutes and the next admission. Selecting a slot runs `schedule inspect --slot`. The detail separates whether a request was sent, whether a response was confirmed and the guidance. It always shows "Usage window effect unverified". **Copy redacted summary** copies reason codes and times only: no installation ID, account IDs or tokens.
 - **Accounts:** rows from `list`, which reads Router's registry without credentials or network.
 
+## Version 0.7.13 (5 December 2026): the `warmctl` command
+
+Built from work order F0b. One new control in Settings.
+
+- **The command.** `warmctl status` prints the same sentence as the app, the next warm-up and what needs you, under an "as of 10:42" line: it reads the status the app last saved and starts nothing. `warmctl status --fresh` reads live instead, which starts the engine read-only (`status`, `schedule inspect`, `history`) and sends nothing. `warmctl doctor` checks Node and the engine, `codex` and `claude`, Warm-up's folder and file permissions, the booked wakes, the app's signature and the String Catalog, and prints each fix. `warmctl version` and `warmctl reads` print the versions and every location Warm-up reads and keeps. Each takes `--json` (one object with `schemaVersion`), `--pretty` and `--redact`; the app's "Hide account names" switch also applies. `status` exits 0 when it printed a state and 69 when it could not read one; `WarmupMenu --status` keeps its own exit codes.
+- **The saved status.** After a refresh that read a ready status matching the engine connection, with a schedule of the same revision, zone and day (read in that refresh, or the last good one when none was due), the app saves them as `status-snapshot.json` (600) in its private folder. Any other refresh leaves the last file as it was.
+- **Install command line tool** (Settings › Advanced) links `Warm-up.app/Contents/Helpers/warmctl` into `/opt/homebrew/bin` or `/usr/local/bin`, whichever is writable first, else into `~/.local/bin` with the one line to add it to your PATH. No administrator password. It never replaces a file or another link; pressing it again shows where it is and offers Remove, which removes only that link.
+- **Checks for later work.** `Scripts/perf_gate.sh` (the Mac only) times the release command (every run under 0.3 s, no child process) and three core functions (median under 50 ms). `package_app.sh --profiling` makes `Warm-up (Profiling).app` for Instruments, never to install. Tests fail on any Keychain call or `/usr/bin/security` in the code, and on a Swift language mode below 6. GitHub CI builds, runs the Swift tests, lints and runs the engine suite on Xcode 26.6.
+- **Strings.** New strings go into the String Catalog in `WarmupCore`, which the app and the command both load.
+- **One dependency.** [swift-argument-parser](https://github.com/apple/swift-argument-parser) 1.8.2 (Apache-2.0) for the command; its licence ships in the app.
+- **Tests.** 456 Swift tests pass (395 before). Not yet seen on screen.
+
 ## Version 0.7.12 (5 December 2026): foundations
 
 Built from work order F0a. Nothing on screen changes.

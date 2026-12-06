@@ -1,0 +1,68 @@
+# Warm-up CI (F0b E; jobs per D42). No secrets, no packaging, no perf gate (the perf gate runs on the
+# Mac only). Job layout follows the pattern of CodexBar's workflows (MIT); no code was copied.
+#
+# Toolchain: the Mac builds with Xcode 27.2 (pre-release) and CI with Xcode 26.6 until a GitHub-hosted
+# image offers Xcode 27 (D42). The macos-26 image (arm64) lists Xcode 26.0.1 to 26.6.
+# Fork runs wait for approval: a repository setting the owner turns on (Settings › Actions › General ›
+# "Require approval for all external contributors").
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+
+jobs:
+  swift-build:
+    name: swift build
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: swift --version
+      - run: swift build --package-path ui
+
+  core-tests:
+    name: Core tests
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: swift test --package-path ui
+
+  swift-format:
+    name: swift-format lint
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: xcrun swift-format lint --configuration ui/.swift-format --recursive ui/Sources ui/Tests ui/Package.swift
+
+  engine-tests:
+    name: Engine suite (Node 22)
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - run: node test/run.mjs

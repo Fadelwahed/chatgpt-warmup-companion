@@ -9,4 +9,6 @@ Warm-up's menu-bar shell is adapted from [Nameplate](https://github.com/steipete
 | `Sources/WarmupMenu/MainWindowController.swift` | `Sources/Nameplate/SettingsWindowController.swift` | Kept the persistent window and toolbar-tab SwiftUI hosting. New panes and a visible-only refresh timer. |
 | `Scripts/package_app.sh` | `Scripts/package_app.sh` | Kept the bundle layout and `LSUIElement`. Removed the bundled CLI, Sparkle, URL scheme and upstream signing identity. Signs ad hoc. |
 
+The command line tool (`Sources/WarmupCLI`, shipped as `Contents/Helpers/warmctl`) links [swift-argument-parser](https://github.com/apple/swift-argument-parser) 1.8.2 (revision `6a52f3251125d74daf04fcbd5e6f08a75d074382`), Copyright (c) Apple Inc. and the Swift project authors, under the Apache License 2.0 with the Runtime Library Exception. The full license text is in `LICENSES/swift-argument-parser.txt`; none of its source files are copied into this repository.
+
 Everything under `Sources/WarmupCore`, the panes and the tests is original to Warm-up. Warm-up uses its own name, bundle identifier (`local.warmup.menu`) and symbols. It ships no Nameplate assets.

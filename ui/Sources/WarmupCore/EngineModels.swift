@@ -14,17 +14,17 @@ public struct Envelope: Decodable, Sendable, Equatable {
     public let observedAt: String
 }
 
-public struct Capability: Decodable, Sendable, Equatable {
+public struct Capability: Codable, Sendable, Equatable {
     public let version: Int
     public let features: [String]
 }
 
-public struct EnginePaths: Decodable, Sendable, Equatable {
+public struct EnginePaths: Codable, Sendable, Equatable {
     public let nodePath: String
     public let scriptPath: String
 }
 
-public struct ScheduleInfo: Decodable, Sendable, Equatable {
+public struct ScheduleInfo: Codable, Sendable, Equatable {
     public let zone: String
     public let times: [String]
     public let weekdays: [Int]?
@@ -32,19 +32,19 @@ public struct ScheduleInfo: Decodable, Sendable, Equatable {
     public let vacations: [VacationRange]?
 }
 
-public struct VacationRange: Decodable, Sendable, Equatable, Hashable {
+public struct VacationRange: Codable, Sendable, Equatable, Hashable {
     public let start: String
     public let end: String
 }
 
-public struct NextSlot: Decodable, Sendable, Equatable {
+public struct NextSlot: Codable, Sendable, Equatable {
     public let slot: String
     public let admission: String
     public let date: String
     public let at: Int?
 }
 
-public struct AccountResult: Decodable, Sendable, Equatable {
+public struct AccountResult: Codable, Sendable, Equatable {
     public let enrollmentId: String
     public let outcome: String
     public let reason: String
@@ -65,7 +65,7 @@ public struct AccountResult: Decodable, Sendable, Equatable {
     }
 }
 
-public struct SlotOutcome: Decodable, Sendable, Equatable {
+public struct SlotOutcome: Codable, Sendable, Equatable {
     public let slot: String
     public let zone: String?
     public let outcome: String?
@@ -73,7 +73,7 @@ public struct SlotOutcome: Decodable, Sendable, Equatable {
     public let results: [AccountResult]?
 }
 
-public struct LedgerRow: Decodable, Sendable, Equatable {
+public struct LedgerRow: Codable, Sendable, Equatable {
     public let slot: String
     public let admission: String
     public let cause: String
@@ -81,18 +81,18 @@ public struct LedgerRow: Decodable, Sendable, Equatable {
     public let at: Int
 }
 
-public struct ActiveBatch: Decodable, Sendable, Equatable {
+public struct ActiveBatch: Codable, Sendable, Equatable {
     public let slot: String
     public let enrollmentIds: [String]
     public let state: String
 }
 
-public struct ClockHold: Decodable, Sendable, Equatable {
+public struct ClockHold: Codable, Sendable, Equatable {
     public let lastWall: Int
     public let highWater: String?
 }
 
-public struct AccountState: Decodable, Sendable, Equatable {
+public struct AccountState: Codable, Sendable, Equatable {
     public let enrollmentId: String
     public let block: String?
     public let cooldownUntil: Int?
@@ -101,38 +101,38 @@ public struct AccountState: Decodable, Sendable, Equatable {
 }
 
 /// One usage window as the backend reported it when a warm-up was sent.
-public struct UsageWindow: Decodable, Sendable, Equatable {
+public struct UsageWindow: Codable, Sendable, Equatable {
     public let usedPercent: Double?
     public let windowMinutes: Int?
     public let resetsAt: Int?
 }
 
-public struct AccountUsage: Decodable, Sendable, Equatable {
+public struct AccountUsage: Codable, Sendable, Equatable {
     public let primary: UsageWindow?
     public let secondary: UsageWindow?
     public let observedAt: Int
 }
 
 /// Engine 1.1: who holds the work lock (feature `work_lock_status`). `since` is epoch milliseconds.
-public struct WorkLock: Decodable, Sendable, Equatable {
+public struct WorkLock: Codable, Sendable, Equatable {
     public let state: String
     public let since: Int?
 }
 
-public struct RecentOutcome: Decodable, Sendable, Equatable {
+public struct RecentOutcome: Codable, Sendable, Equatable {
     public let enrollmentId: String
     public let outcome: String
     public let reason: String
     public let at: Int?
 }
 
-public struct UnresolvedReservation: Decodable, Sendable, Equatable {
+public struct UnresolvedReservation: Codable, Sendable, Equatable {
     public let enrollmentId: String
     public let slot: String?
     public let at: Int
 }
 
-public struct EngineStatus: Decodable, Sendable, Equatable {
+public struct EngineStatus: Codable, Sendable, Equatable {
     public let schedule: ScheduleInfo
     public let scheduleEnabled: Bool
     public let scheduleRevision: Int
@@ -173,7 +173,7 @@ public struct EngineStatus: Decodable, Sendable, Equatable {
     public let engineBuild: String?
 }
 
-public struct ProjectedAdmission: Decodable, Sendable, Equatable, Identifiable {
+public struct ProjectedAdmission: Codable, Sendable, Equatable, Identifiable {
     public let slot: String
     public let logicalTime: String
     public let admission: String
@@ -185,7 +185,7 @@ public struct ProjectedAdmission: Decodable, Sendable, Equatable, Identifiable {
     public var id: String { "\(self.slot)#\(self.repeatedLocalTime ?? 0)" }
 }
 
-public struct ProjectedDay: Decodable, Sendable, Equatable, Identifiable {
+public struct ProjectedDay: Codable, Sendable, Equatable, Identifiable {
     public let date: String
     public let weekday: Int
     public let source: String
@@ -196,12 +196,12 @@ public struct ProjectedDay: Decodable, Sendable, Equatable, Identifiable {
     public var id: String { self.date }
 }
 
-public struct ZoneNotice: Decodable, Sendable, Equatable {
+public struct ZoneNotice: Codable, Sendable, Equatable {
     public let previousZone: String
     public let zone: String
 }
 
-public struct ScheduleProjection: Decodable, Sendable, Equatable {
+public struct ScheduleProjection: Codable, Sendable, Equatable {
     public let scheduleEnabled: Bool
     public let scheduleRevision: Int
     public let timeZoneMode: String
@@ -295,7 +295,7 @@ public struct AccountList: Decodable, Sendable, Equatable {
     public let rows: [AccountRow]
 }
 
-public struct HistoryEntry: Decodable, Sendable, Equatable {
+public struct HistoryEntry: Codable, Sendable, Equatable {
     public let enrollmentId: String?
     public let status: String?
     public let reason: String?
@@ -309,7 +309,7 @@ public struct HistoryEntry: Decodable, Sendable, Equatable {
     public var retry: Bool? = nil
 }
 
-public struct BlockedSlot: Decodable, Sendable, Equatable {
+public struct BlockedSlot: Codable, Sendable, Equatable {
     public let slot: String
     public let at: Int
     public init(slot: String, at: Int) {
@@ -318,7 +318,7 @@ public struct BlockedSlot: Decodable, Sendable, Equatable {
     }
 }
 
-public struct HistoryReport: Decodable, Sendable, Equatable {
+public struct HistoryReport: Codable, Sendable, Equatable {
     public let rows: [HistoryEntry]
     public let truncated: Bool?
 }

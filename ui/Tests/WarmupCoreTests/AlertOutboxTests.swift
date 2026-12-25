@@ -17,7 +17,13 @@ import Testing
 
     /// Distinct, valid slot labels in order: from 1 November at 00:00, one every 15 minutes.
     static func slots(_ count: Int) -> [String] {
-        (0..<count).map { String(format: "2026-11-%02dT%02d:%02d", 1 + $0 / 96, $0 % 96 / 4, $0 % 4 * 15) }
+        // Split into typed steps: one expression timed out the type checker on CI.
+        (0..<count).map { index -> String in
+            let day: Int = 1 + index / 96
+            let hour: Int = index % 96 / 4
+            let minute: Int = index % 4 * 15
+            return String(format: "2026-11-%02dT%02d:%02d", day, hour, minute)
+        }
     }
 
     func status(edit: ((inout [String: Any]) -> Void)? = nil) throws -> EngineStatus {

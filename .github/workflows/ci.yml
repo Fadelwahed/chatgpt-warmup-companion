@@ -44,7 +44,7 @@ jobs:
           node-version: 22
       - name: Engine suite
         id: engine
-        timeout-minutes: 8  # It takes about two. If it hangs, the build and the app tests still get their time.
+        timeout-minutes: 8  # It takes about two. A hanging suite must not use up all the time of the job.
         run: node test/run.mjs
       - name: Build, also the way the app is packaged
         id: build

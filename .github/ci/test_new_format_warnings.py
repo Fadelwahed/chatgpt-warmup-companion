@@ -85,6 +85,29 @@ class Changes(unittest.TestCase):
         self.write("ui/Sources/C.swift", "zero\none\nbad old\nthree\n    bad too\nfive\n")
         self.assertEqual(self.check(), ["ui/Sources/C.swift:5"])
 
+    def test_a_file_that_was_renamed_and_mostly_rewritten(self):
+        self.write(FILE, "bad old\n" + "".join(f"line {n}\n" for n in range(40)))
+        self.save()
+        self.git("mv", FILE, "ui/Sources/C.swift")
+        self.write("ui/Sources/C.swift", "bad old\n" + "".join(f"other {n * 7}\n" for n in range(40)))
+        self.assertEqual(self.check(), ["ui/Sources/C.swift:1"])  # Git sees a new file. The safe side, and a known limit.
+
+    def test_files_that_are_no_text(self):
+        picture = self.repo / "ui/Sources/Resources/icon.png"
+        picture.parent.mkdir()
+        for step in (b"\x89PNG\r\n\xff\xfe\n@@ -1 +1 @@\n", b"\x89PNG\xff\n--- a/x\n", None):
+            with self.subTest(step=step):
+                picture.write_bytes(step) if step else picture.unlink()
+                self.write("ui/Sources/B.swift", f"bad {step}\n")
+                self.assertEqual(self.check(), ["ui/Sources/B.swift:1"])
+
+    def test_a_carriage_return_inside_a_line(self):
+        self.write("ui/Tests/T.swift", "bad old\n")
+        self.save()
+        (self.repo / "ui/Sources/B.swift").write_bytes(b"one\r@@ -1 +1 @@\ntwo\nthree\n")
+        self.write("ui/Tests/T.swift", "  bad old\n")
+        self.assertEqual(self.check(), ["ui/Tests/T.swift:1"])
+
     def test_attributes_hide_nothing(self):
         self.write(".gitattributes", f"{FILE} -diff export-ignore\n")
         self.save()
@@ -122,6 +145,22 @@ class Changes(unittest.TestCase):
         (self.repo / "ui/Sources/L.swift").symlink_to("/etc/passwd")
         self.refused("Links are not allowed among the Swift files.\n")
 
+    def test_what_is_refused_today_can_be_removed(self):
+        outside = self.repo.parent / "outside"
+        outside.write_text("mine\n")
+        self.write('ui/Sources/A"B.swift', "bad old\n")
+        (self.repo / "ui/Sources/L.swift").symlink_to(outside)
+        config = self.repo / "ui/.swift-format"
+        config.unlink()
+        config.symlink_to(outside)
+        self.save()
+        (self.repo / "ui/Sources/L.swift").unlink()
+        config.unlink()
+        config.write_text("new\n")
+        self.git("mv", 'ui/Sources/A"B.swift', "ui/Sources/AB.swift")
+        self.assertEqual(self.check(), ["ui/Sources/AB.swift:1"])  # Its old warning gives no permission.
+        self.assertEqual(outside.read_text(), "mine\n")
+
 
 class Output(unittest.TestCase):
     def test_lines_of_the_formatter(self):
@@ -130,6 +169,7 @@ class Output(unittest.TestCase):
                          [("ui/Sources/A b.swift", 12, "[LineLength] line is too long")])
         self.assertEqual(read("\n"), [])
         for line in ("ui/A.swift:12:3: warning: [X] y", "/src/ui/A.swift: warning: y", "error: no such file",
+                     "/src/ui/A.swift:12:3: error: [X] y",
                      "Warning: unexpected", "warning [Rule] bad line"):
             with self.subTest(line=line), self.assertRaisesRegex(SystemExit, "unknown form"):
                 read(line)

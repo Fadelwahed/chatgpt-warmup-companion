@@ -5,7 +5,8 @@
 
 It checks the older and the current files with the same settings, the current ones. A warning is an older one only if
 its line was not changed and the older version of that same line already had it. So a warning that was corrected in
-one place never pays for a new one in another.
+one place never pays for a new one in another. A renamed file keeps its older warnings as long as Git recognizes it,
+which needs at least half of it unchanged.
 """
 from collections import Counter
 import os
@@ -19,18 +20,26 @@ import tempfile
 IMAGE = "swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64"
 CONFIG = "ui/.swift-format"
 PATHS = ("ui/Sources", "ui/Tests", "ui/Package.swift")
-WARNING = re.compile(r"/src/(.+?):(\d+):\d+: (?:warning|error): (.*)")
+WARNING = re.compile(r"/src/(.+?):(\d+):\d+: warning: (.*)")
+AWKWARD = re.compile(r'["\\\x00-\x1f\x7f]')  # Git writes a name with these differently from swift-format.
 HUNK = re.compile(r"@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 
 def git(*words, **options):
-    return subprocess.run(["git", "-c", "core.quotePath=false", *words], check=True, capture_output=True, text=True, **options).stdout
+    done = subprocess.run(["git", "-c", "core.quotePath=false", *words], check=True, stdout=subprocess.PIPE, **options)
+    return done.stdout.decode("utf-8", "surrogateescape")  # Bytes that are no text, and single carriage returns, stay as they are.
+
+
+def entries(*words):
+    """Every name in a list of Git, and whether it is a link."""
+    rows = (row.split("\t", 1) for row in git(*words).split("\0")[:-1])
+    return [(name, about.startswith("120000")) for about, name in rows]
 
 
 def read(output):
     """Path, line and message of every warning. Any other words are never dropped, because they could be a warning too."""
     found = []
-    for line in output.splitlines():
+    for line in output.split("\n"):
         warning = WARNING.fullmatch(line)
         if warning:
             found.append((warning[1], int(warning[2]), warning[3]))
@@ -100,22 +109,22 @@ def new_ones(before, current, place):
 def main():
     here = Path.cwd()
     old = sys.argv[1]
-    rows = git("ls-files", "-z", "--stage", "--", *PATHS, CONFIG) + git("ls-tree", "-r", "-z", old, "--", *PATHS)
-    for row in rows.split("\0")[:-1]:
-        about, name = row.split("\t", 1)
-        if about.startswith("120000"):
+    for name, link in entries("ls-files", "-z", "--stage", "--", *PATHS, CONFIG):
+        if link:
             sys.exit("Links are not allowed among the Swift files.")
-        if re.search(r'["\\\x00-\x1f\x7f]', name):  # Git writes such a name differently from swift-format.
+        if AWKWARD.search(name):
             sys.exit(f"This name cannot be compared, please choose another one: {name!r}")
     with tempfile.TemporaryDirectory() as tmp:
-        folder = Path(tmp).resolve()
+        folder = Path(tmp).resolve() / "older"
+        folder.mkdir()
         # Not "git archive": an export-ignore in .gitattributes would leave files out.
-        index = dict(os.environ, GIT_INDEX_FILE=f"{tmp}.index")
-        try:
-            git("read-tree", old, env=index)
-            git("checkout-index", "--all", f"--prefix={folder}/", env=index)
-        finally:
-            Path(index["GIT_INDEX_FILE"]).unlink(missing_ok=True)
+        index = dict(os.environ, GIT_INDEX_FILE=f"{tmp}/index")
+        git("read-tree", old, env=index)
+        git("checkout-index", "--all", f"--prefix={folder}/", env=index)
+        # A change may remove what is refused today. Until then its warnings give no permission.
+        for name, link in entries("ls-tree", "-r", "-z", old, "--", *PATHS, CONFIG):
+            if link or AWKWARD.search(name):
+                (folder / name).unlink()
         (folder / CONFIG).write_bytes((here / CONFIG).read_bytes())
         folder.chmod(0o755)
         # By itself, so that its progress is not mixed with the warnings.
@@ -123,8 +132,9 @@ def main():
             sys.exit("The image with swift-format could not be loaded.")
         before = warnings(folder)
     current = warnings(here)
-    # Every file as text, whatever .gitattributes says. Renamed files keep their older warnings. Names with "a/" and "b/" in front, whatever the settings say.
-    place = older_lines(git("diff", "-U0", "-M", "--text", "--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/", old, "--", *PATHS))
+    # Only Swift files, and all of them as text, whatever .gitattributes says. Names with "a/" and "b/" in front, whatever the settings say.
+    swift = [path if path.endswith(".swift") else f":(glob){path}/**/*.swift" for path in PATHS]
+    place = older_lines(git("diff", "-U0", "-M", "--text", "--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/", old, "--", *swift))
     added = new_ones(before, current, place)
     print(f"{len(added)} new format warnings, {len(current) - len(added)} older ones.")
     print("\n".join(added))

@@ -336,6 +336,9 @@ public struct AppInfo: Sendable, Equatable {
 
     public static let outside = AppInfo(version: nil, build: nil, bundlePath: nil)
 
+    /// The daily app and the one for Instruments, as `package_app.sh` names them. No other name counts.
+    static let identifiers: Set<String> = [AppSettings.suiteName, AppSettings.suiteName + ".profiling"]
+
     /// The app around an executable given by its real path. The place alone decides whether there is one, so
     /// an app that lost its Info.plist is damaged, never "outside".
     public static func around(executable: URL) -> AppInfo {
@@ -345,7 +348,7 @@ public struct AppInfo: Sendable, Equatable {
         let bundle = contents.deletingLastPathComponent().path
         guard let data = FileManager.default.contents(atPath: contents.appendingPathComponent("Info.plist").path),
             let info = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
-            let identifier = info["CFBundleIdentifier"] as? String, identifier.hasPrefix(AppSettings.suiteName)
+            let identifier = info["CFBundleIdentifier"] as? String, Self.identifiers.contains(identifier)
         else { return AppInfo(version: nil, build: nil, bundlePath: bundle, damaged: true) }
         return AppInfo(
             version: info["CFBundleShortVersionString"] as? String, build: info["CFBundleVersion"] as? String,
@@ -478,7 +481,7 @@ public struct FoundTool: Codable, Sendable, Equatable {
 
 public enum VersionCommand {
     /// The command's own version; `package_app.sh` stamps the same number on the app (a test checks it).
-    public static let version = "0.7.13"
+    public static let version = "0.7.14"
 
     public struct JSONReply: Codable, Sendable, Equatable {
         public let schemaVersion: Int

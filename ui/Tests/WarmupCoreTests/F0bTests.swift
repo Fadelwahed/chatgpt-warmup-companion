@@ -535,7 +535,7 @@ extension StatusCommandLinePairing {
     }
 
     @Test func versionJSONMatchesItsExample() throws {
-        let app = AppInfo(version: "0.7.13", build: "30", bundlePath: "/Applications/Warm-up.app")
+        let app = AppInfo(version: "0.7.14", build: "31", bundlePath: "/Applications/Warm-up.app")
         let output = VersionCommand.run(
             F0b.context(saved: try F0b.saved(), app: app), options: OutputOptions(json: true, pretty: true))
         #expect(try F0b.matchesExample("version", output.stdout))
@@ -1018,7 +1018,15 @@ extension StatusCommandLinePairing {
         #expect(AppInfo.around(executable: root.appendingPathComponent("warmctl")) == .outside)
         #expect(try signature(.outside).ok)
 
-        for damage in [nil, Data("not a list".utf8), Data(), try plist("com.example.other")] as [Data?] {
+        try plist("local.warmup.menu.profiling").write(to: info)
+        #expect(!AppInfo.around(executable: helper).damaged)
+
+        // A name that only starts like Warm-up's is another app.
+        let others = try ["com.example.other", "local.warmup.menu.other", "local.warmup.menubar", "LOCAL.warmup.menu"]
+            .map(plist)
+        let nameless = try PropertyListSerialization.data(
+            fromPropertyList: ["CFBundleVersion": "30"], format: .xml, options: 0)
+        for damage in [nil, Data("not a list".utf8), Data(), nameless] + others as [Data?] {
             try? FileManager.default.removeItem(at: info)
             try damage?.write(to: info)
             let app = AppInfo.around(executable: helper)
@@ -1027,7 +1035,53 @@ extension StatusCommandLinePairing {
             #expect(!check.ok && check.notChecked != true && check.fix != nil)
             let context = F0b.context(saved: nil, app: app)
             #expect(!VersionCommand.run(context, options: OutputOptions()).stdout.contains("not inside"))
+            // The whole answer says it too, as text and as JSON.
+            let probes = DoctorCommand.Probes(pmset: nil, signer: DoctorCommand.expectedSigner)
+            let text = DoctorCommand.run(context, probes: probes, options: OutputOptions())
+            #expect(text.code == CommandOutput.failure && text.stdout.contains("! signature: this app is damaged"))
+            let json = DoctorCommand.run(context, probes: probes, options: OutputOptions(json: true))
+            let reply = try JSONDecoder().decode(DoctorCommand.JSONReply.self, from: Data(json.stdout.utf8))
+            #expect(json.code == CommandOutput.failure && !reply.ok)
+            #expect(reply.checks.contains { $0.name == "signature" && !$0.ok })
         }
+    }
+}
+
+// MARK: - A: the built command itself
+
+/// The tests above call the functions; these start the program, as a person would in Terminal.
+@Suite struct WarmctlProgram {
+    private final class Finder {}
+
+    /// The built `warmctl`, beside the test bundle.
+    static func program() throws -> String {
+        let bundle = Bundle(for: Finder.self)
+        let folders = [bundle.bundleURL.deletingLastPathComponent(), bundle.bundleURL]
+        let found = folders.map { $0.appendingPathComponent(CommandName.binary).path }
+            .first { FileManager.default.isExecutableFile(atPath: $0) }
+        return try #require(found, "warmctl is not beside the tests in \(folders.map(\.path))")
+    }
+
+    static func run(_ arguments: [String], home: URL) async throws -> ProcessOutput {
+        try await ProcessRunner().run(
+            executable: try Self.program(), arguments: arguments,
+            environment: ["HOME": home.path, "PATH": "/usr/bin:/bin"],
+            workingDirectory: "/", timeout: .seconds(20), terminateOnOverflow: true)
+    }
+
+    @Test func doctorAnswersInAnEmptyHome() async throws {
+        let home = try F0b.temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let text = try await Self.run(["doctor"], home: home)
+        let said = String(decoding: text.stdout + text.stderr, as: UTF8.self)
+        #expect(text.exitCode == CommandOutput.failure && !text.terminatedBySignal, "\(text.exitCode): \(said)")
+        #expect(said.contains("signature: not checked") && said.contains("Problems found"), "\(said)")
+
+        let json = try await Self.run(["doctor", "--json"], home: home)
+        #expect(json.exitCode == CommandOutput.failure && !json.terminatedBySignal)
+        let reply = try JSONDecoder().decode(DoctorCommand.JSONReply.self, from: json.stdout)
+        #expect(!reply.ok && reply.checks.contains { $0.name == "signature" })
+        #expect(try FileManager.default.contentsOfDirectory(atPath: home.path).isEmpty)
     }
 }
 

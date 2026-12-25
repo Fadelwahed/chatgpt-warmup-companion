@@ -24,6 +24,11 @@ Notable changes to Warm-up: the engine (`warmup.mjs` and its modules) and the me
 - `scripts/repin-router.sh` re-pins codex-router after it updates itself; it stops on a changed pinned file unless given a review note.
 - The repo pins codex-router 85491891, the revision reviewed on 26 Nov.
 
+### App 0.7.14
+
+- Help starts with "What's new": what changed in this version and the one before it.
+- `warmctl` knows only Warm-up's own two app names (the daily app and the one for Instruments). Another app whose name merely starts the same is no longer taken for Warm-up, so `doctor` reports it.
+
 ### App 0.7.13
 
 - New command line tool `warmctl` (inside the app at `Contents/Helpers/warmctl`): `status` prints the app's saved status with its age (with `--fresh`, or when there is no saved status it can use, it reads live and starts the engine read-only), plus `doctor`, `version` and `reads`; `--json`, `--pretty` and `--redact` on each. `status` exits 0 when it printed a state and 69 when it could not.

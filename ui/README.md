@@ -12,6 +12,12 @@ A native macOS menu-bar companion for the existing Warm-up CLI. The CLI and its 
 - **Schedule:** today plus six days from `schedule inspect`, with weekday exclusions, repeated or nonexistent DST minutes and the next admission. Selecting a slot runs `schedule inspect --slot`. The detail separates whether a request was sent, whether a response was confirmed and the guidance. It always shows "Usage window effect unverified". **Copy redacted summary** copies reason codes and times only: no installation ID, account IDs or tokens.
 - **Accounts:** rows from `list`, which reads Router's registry without credentials or network.
 
+## Version 0.7.14 (25 December 2026): "What's new" in Help
+
+- **Help** starts with what changed in the newest versions, at most three, above the guide. The words ship in the String Catalog: nothing is downloaded or saved, and it works without an engine. A line whose words are missing is left out.
+- **For each release:** add the version on top of `WhatsNew.keys` and its lines to the String Catalog. A test fails when the app's version is not the first one listed.
+- **`warmctl doctor`** accepts only `local.warmup.menu` and `local.warmup.menu.profiling` as the app around it.
+
 ## Version 0.7.13 (5 December 2026): the `warmctl` command
 
 Built from work order F0b. One new control in Settings.

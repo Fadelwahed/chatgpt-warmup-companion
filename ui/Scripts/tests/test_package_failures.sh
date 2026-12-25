@@ -176,5 +176,56 @@ if [ $rc -eq 0 ] && pair_same && [ -d "$PROF" ] && [ -d "$OUT/Warm-up (Profiling
     pass "--profiling beside a daily app (exit 0, daily pair unchanged, get-task-allow, own identifier)"
 else fail "--profiling beside a daily app (exit $rc)"; cat "$BASE/profiling.log"; fi
 
+# 10. Two certificates with the same name: stops before building; dummy unchanged.
+TWO="$BASE/two-identities"
+mkdir -p "$TWO"
+cat > "$TWO/security" <<'STUB'
+#!/bin/sh
+echo '  1) 0000000000000000000000000000000000000000 "Warm-up Dev"'
+echo '  2) 1111111111111111111111111111111111111111 "Warm-up Dev"'
+echo '     2 valid identities found'
+STUB
+chmod 755 "$TWO/security"
+OUT=$(new_out twins)
+PATH="$TWO:$PATH" sh "$SCRIPT" "$OUT" > "$BASE/twins.log" 2>&1
+rc=$?
+if [ $rc -eq 4 ] && unchanged twins && grep -q 'More than one' "$BASE/twins.log"; then
+    pass "two certificates with one name (exit $rc, dummy unchanged)"
+else fail "two certificates with one name (exit $rc)"; cat "$BASE/twins.log"; fi
+
+# 11. What a power loss in the middle of the swap leaves: the old app only in the staging folder. The next
+# run stops before building, names the place, and changes nothing.
+OUT=$(new_out cutoff)
+STAGED="$BASE/cutoff/.Warm-up-stage.abc123/old"
+mkdir -p "$STAGED"
+mv "$OUT/Warm-up.app" "$STAGED/Warm-up.app"
+PATH="$STUBS:$PATH" sh "$SCRIPT" "$OUT" > "$BASE/cutoff.log" 2>&1
+rc=$?
+if [ $rc -eq 9 ] && grep -qF "$STAGED/Warm-up.app" "$BASE/cutoff.log" && [ ! -e "$OUT/Warm-up.app" ] \
+    && diff -r "$BASE/cutoff/pristine/Warm-up.app" "$STAGED/Warm-up.app" >/dev/null; then
+    pass "a run after a cut-off swap (exit $rc, names the old copy, nothing changed)"
+else fail "a run after a cut-off swap (exit $rc)"; cat "$BASE/cutoff.log"; fi
+
+# 12. A stop signal in the middle of the swap, and a second one while the old pair is being put back: the
+# old pair still comes back unchanged. Signing is redirected to ad hoc as in check 4.
+SIGNALS="$BASE/signal-stubs"
+mkdir -p "$SIGNALS"
+cp "$SWAPFAIL/codesign" "$SIGNALS/codesign"
+cat > "$SIGNALS/mv" <<'STUB'
+#!/bin/sh
+case "$1" in
+    */.Warm-up-stage.*/old/*) echo "second signal" >&2; kill -TERM "$PPID" ;;
+    */.Warm-up-stage.*/Warm-up.app) echo "first signal" >&2; kill -TERM "$PPID" ;;
+esac
+exec /bin/mv "$@"
+STUB
+chmod 755 "$SIGNALS/mv"
+OUT=$(new_out signals)
+PATH="$SIGNALS:$STUBS:$PATH" sh "$SCRIPT" "$OUT" > "$BASE/signals.log" 2>&1
+rc=$?
+if [ $rc -eq 130 ] && unchanged signals && grep -q 'second signal' "$BASE/signals.log"; then
+    pass "stopped twice during the swap (exit $rc, old pair put back unchanged)"
+else fail "stopped twice during the swap (exit $rc)"; cat "$BASE/signals.log"; fi
+
 echo "$FAILS failed"
 [ "$FAILS" -eq 0 ]

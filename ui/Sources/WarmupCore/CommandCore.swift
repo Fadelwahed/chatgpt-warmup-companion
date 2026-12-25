@@ -130,17 +130,25 @@ public struct CommandSettings: Sendable, Equatable {
     }
 }
 
-/// Replaces account names and IDs with "Account N" in everything a command prints, when `--redact` is
-/// given or the app's "Hide account names" switch is on.
+/// Hides private words in everything a command prints, when `--redact` is given or the app's "Hide
+/// account names" switch is on: account names and IDs become "Account N"; a path shows only the folders
+/// every Mac has and Warm-up's own; email addresses go. Paths are hidden field by field (`path`), before
+/// the text is put together; `apply` then goes over the whole output.
 public struct Redactor: Sendable, Equatable {
+    let active: Bool
+    let home: String
     let replacements: [(String, String)]
 
     public static func == (lhs: Redactor, rhs: Redactor) -> Bool {
-        lhs.replacements.map(\.0) == rhs.replacements.map(\.0) && lhs.replacements.map(\.1) == rhs.replacements.map(\.1)
+        lhs.active == rhs.active && lhs.home == rhs.home
+            && lhs.replacements.map(\.0) == rhs.replacements.map(\.0)
+            && lhs.replacements.map(\.1) == rhs.replacements.map(\.1)
     }
 
     /// `order` is the accounts in status order; `names` their nicknames.
-    public init(order: [String], names: AccountNames, active: Bool) {
+    public init(order: [String], names: AccountNames, home: String = "", active: Bool) {
+        self.active = active
+        self.home = home
         guard active else {
             self.replacements = []
             return
@@ -159,9 +167,39 @@ public struct Redactor: Sendable, Equatable {
         self.replacements = pairs.filter { !$0.0.isEmpty }.sorted { $0.0.count > $1.0.count }
     }
 
-    /// Replaces whole words only, so a short nickname ("A", "ok") never changes part of another word.
+    static let hiddenFolder = "(folder hidden)"
+    static let hiddenEmail = "(email hidden)"
+    /// Folders whose names say nothing about the person.
+    static let commonFolders = [
+        "/usr/bin", "/bin", "/usr/sbin", "/sbin", "/usr/local", "/opt/homebrew", "/opt/local", "/System", "/Library",
+    ]
+    /// The same, under the home folder.
+    static let commonHomeFolders = [
+        "/Library/Application Support/\(AppSettings.suiteName)", "/Library/Preferences/\(AppSettings.suiteName).plist",
+        "/.local/bin",
+    ]
+
+    /// One path as it may be shown: the home folder reads `$HOME`, and a folder that is not a common one is
+    /// hidden whole.
+    public func path(_ path: String) -> String {
+        guard self.active else { return path }
+        func inside(_ folder: String) -> Bool { path == folder || path.hasPrefix(folder + "/") }
+        if path.split(separator: "/").contains("..") { return Self.hiddenFolder }
+        if !self.home.isEmpty, self.home != "/", inside(self.home) {
+            let common = Self.commonHomeFolders.contains { inside(self.home + $0) }
+            return common ? "$HOME" + path.dropFirst(self.home.count) : "$HOME/…"
+        }
+        return Self.commonFolders.contains(where: inside) ? path : Self.hiddenFolder
+    }
+
+    static let email = try! NSRegularExpression(pattern: #"[\p{L}\p{N}._%+'-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+"#)
+    static let userFolder = try! NSRegularExpression(pattern: #"/(?:Users|Volumes)/[^/\s"',;:)]+"#)
+
+    /// Names, then what `path` did not see: an email address or a user or disk folder in any other text.
+    /// Names replace whole words only, so a short nickname ("A", "ok") never changes part of another word.
     public func apply(_ text: String) -> String {
-        self.replacements.reduce(text) { result, pair in
+        guard self.active else { return text }
+        let named = self.replacements.reduce(text) { result, pair in
             let name = NSRegularExpression.escapedPattern(for: pair.0)
             let pattern = "(?<![\\p{L}\\p{N}_])" + name + "(?![\\p{L}\\p{N}_])"
             guard let regex = try? NSRegularExpression(pattern: pattern) else { return result }
@@ -169,24 +207,29 @@ public struct Redactor: Sendable, Equatable {
                 in: result, range: NSRange(result.startIndex..., in: result),
                 withTemplate: NSRegularExpression.escapedTemplate(for: pair.1))
         }
+        return [(Self.email, Self.hiddenEmail), (Self.userFolder, Self.hiddenFolder)].reduce(named) { result, pair in
+            pair.0.stringByReplacingMatches(
+                in: result, range: NSRange(result.startIndex..., in: result),
+                withTemplate: NSRegularExpression.escapedTemplate(for: pair.1))
+        }
     }
 
     /// In JSON only string values change, never keys, so the shape stays parseable.
-    static let jsonString = try! NSRegularExpression(pattern: #""((?:[^"\\]|\\.)*)"(\s*:)?"#)
+    static let jsonString = try! NSRegularExpression(pattern: #""(?:[^"\\]|\\.)*"(\s*:)?"#)
 
     public func applyJSON(_ text: String) -> String {
-        guard !self.replacements.isEmpty else { return text }
+        guard self.active else { return text }
         var result = ""
         var cursor = text.startIndex
         for match in Self.jsonString.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
-            guard let whole = Range(match.range, in: text), let inner = Range(match.range(at: 1), in: text) else {
-                continue
-            }
+            guard let whole = Range(match.range, in: text) else { continue }
             result += text[cursor..<whole.lowerBound]
-            if match.range(at: 2).location != NSNotFound {
+            if match.range(at: 1).location != NSNotFound {
                 result += text[whole]
             } else {
-                result += "\"" + self.apply(String(text[inner])) + "\""
+                // Read as text first, so a name with a quotation mark in it is found too.
+                let value = try? JSONDecoder().decode(String.self, from: Data(text[whole].utf8))
+                result += value.map { CommandJSON.encode(self.apply($0), pretty: false) } ?? "\"\""
             }
             cursor = whole.upperBound
         }
@@ -223,7 +266,8 @@ public struct CommandContext: Sendable {
         self.locations = locations
         self.settings = settings
         self.binding = binding
-        self.saved = saved
+        // One check for every command: a saved status that cannot be trusted counts as none.
+        self.saved = saved.flatMap { $0.isUsable(now: now) ? $0 : nil }
         self.names = names
         self.reviewed = reviewed
         self.now = now
@@ -246,11 +290,12 @@ public struct CommandContext: Sendable {
             reviewed: locations.reviewedStore.load(), now: now, zone: zone, app: app, searchPath: search)
     }
 
-    /// Names are hidden with `--redact` or the app's switch.
-    public func redactor(_ options: OutputOptions) -> Redactor {
+    /// Names are hidden with `--redact` or the app's switch. `live` is the status just read, when one was:
+    /// its accounts can differ from the saved ones.
+    public func redactor(_ options: OutputOptions, live: EngineStatus? = nil) -> Redactor {
         Redactor(
-            order: self.saved?.status.accounts.map(\.enrollmentId) ?? [], names: self.names,
-            active: options.redact || self.settings.hideAccountNames)
+            order: (live ?? self.saved?.status)?.accounts.map(\.enrollmentId) ?? [], names: self.names,
+            home: self.locations.home, active: options.redact || self.settings.hideAccountNames)
     }
 
     public func iso(_ date: Date) -> String {
@@ -307,40 +352,48 @@ public enum StatusCommand {
     }
 
     public static let readNowLine = "read now"
+    /// Said in the help of plain `status`, because reading live starts the engine (D64).
+    public static let savedHelp =
+        "Prints the app's saved status whatever its age. When there is no saved status it can use, it reads live "
+        + "once, as --fresh does, and says \"read now\". Exit 0 means a state was printed, not that all is clear; "
+        + "69 means it could not be read."
     public static let freshHelp =
         "Read live now. This starts the engine read-only (status, schedule inspect and history): it looks at "
         + "the background job with launchctl print and checks router compatibility. It sends nothing."
 
-    /// "as of 10:42" today (in the Mac's zone), "as of 4 Dec 18:20" on another day.
+    /// "as of 10:42" today (in the Mac's zone), "as of 4 Dec 18:20" on another day, with the year when it
+    /// is not this year.
     public static func ageLine(readAt: Date, now: Date, zone: TimeZone) -> String {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = zone
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = zone
-        formatter.dateFormat = calendar.isDate(readAt, inSameDayAs: now) ? "HH:mm" : "d MMM HH:mm"
+        let sameYear = calendar.component(.year, from: readAt) == calendar.component(.year, from: now)
+        formatter.dateFormat =
+            calendar.isDate(readAt, inSameDayAs: now) ? "HH:mm" : sameYear ? "d MMM HH:mm" : "d MMM yyyy HH:mm"
         return "as of " + formatter.string(from: readAt)
     }
 
     /// Prints the saved snapshot whatever its age, for the binding's installation. Reads live (and
-    /// says "read now") only with `fresh`, or when the snapshot is missing, unreadable or of another
-    /// installation. 0 when a state was printed, 69 when it could not be read (D41).
+    /// says "read now") only with `fresh`, or when no snapshot can be used: missing, unreadable, not
+    /// trusted (`SavedStatus.isUsable`) or of another installation (D64). 0 when a state was printed, 69
+    /// when it could not be read (D41).
     public static func run(
         _ context: CommandContext, reader: LiveStatusReader?, fresh: Bool, options: OutputOptions
     ) async -> CommandOutput {
         guard case let .success(binding) = context.binding else {
             return CommandOutput(stdout: "", stderr: StatusCLI.unreadableMessage, code: CommandOutput.unavailable)
         }
-        let output: CommandOutput
         if !fresh, let saved = context.saved, saved.installationId == binding.installationId {
             let readAt = Date(timeIntervalSince1970: Double(saved.readAt) / 1000)
-            output = Self.print(
+            let output = Self.print(
                 saved.snapshot, source: .snapshot, readAt: readAt, context: context, options: options)
-        } else {
-            let snapshot = await reader?.read()
-            output = Self.print(snapshot, source: .live, readAt: context.now, context: context, options: options)
+            return context.redactor(options).apply(output, json: options.json)
         }
-        return context.redactor(options).apply(output, json: options.json)
+        let snapshot = await reader?.read()
+        let output = Self.print(snapshot, source: .live, readAt: context.now, context: context, options: options)
+        return context.redactor(options, live: snapshot?.status).apply(output, json: options.json)
     }
 
     /// One renderer (`StatusCLI.render`), rendered as of `readAt`, under the age line.
@@ -411,7 +464,7 @@ public enum VersionCommand {
         let tools = [
             FoundTool(name: "node", path: binding?.nodePath),
             FoundTool.find("codex", in: context.searchPath), FoundTool.find("claude", in: context.searchPath),
-        ]
+        ].map { FoundTool(name: $0.name, path: $0.path.map(context.redactor(options).path)) }
         if options.json {
             let reply = JSONReply(
                 schemaVersion: CommandJSON.schemaVersion, command: CommandName.binary, commandVersion: Self.version,
@@ -487,17 +540,23 @@ public enum ReadsCommand {
     ]
 
     public static func run(_ context: CommandContext, options: OutputOptions) -> CommandOutput {
-        let rows = Self.locations(context)
+        let redactor = context.redactor(options)
+        let rows = Self.locations(context).map {
+            Location(path: redactor.path($0.path), what: $0.what, kept: $0.kept)
+        }
         if options.json {
             let reply = JSONReply(schemaVersion: CommandJSON.schemaVersion, locations: rows, programs: Self.programs)
-            return CommandOutput(
-                stdout: CommandJSON.encode(reply, pretty: options.pretty) + "\n", code: CommandOutput.success)
+            return redactor.apply(
+                CommandOutput(
+                    stdout: CommandJSON.encode(reply, pretty: options.pretty) + "\n", code: CommandOutput.success),
+                json: true)
         }
         var lines = ["Warm-up reads and keeps:"]
         lines += rows.map { "  \($0.path): \($0.what)" }
         lines.append("Programs it runs:")
         lines += Self.programs.map { "  \($0.command): \($0.what)" }
-        return CommandOutput(stdout: lines.joined(separator: "\n") + "\n", code: CommandOutput.success)
+        return redactor.apply(
+            CommandOutput(stdout: lines.joined(separator: "\n") + "\n", code: CommandOutput.success))
     }
 }
 
@@ -545,7 +604,10 @@ public enum DoctorCommand {
 
     public static func run(_ context: CommandContext, probes: Probes, options: OutputOptions) -> CommandOutput {
         let wakes = Self.wakes(context, pmset: probes.pmset)
-        var checks = Self.engineChecks(context) + Self.toolChecks(context) + Self.folderChecks(context)
+        let shown = context.redactor(options).path
+        var checks =
+            Self.engineChecks(context) + Self.toolChecks(context, shown: shown)
+            + Self.folderChecks(context, shown: shown)
         checks.append(Self.wakeCheck(wakes, context: context))
         checks.append(Self.signatureCheck(context, signer: probes.signer))
         checks.append(Self.stringsCheck(CatalogText.catalogCheck()))
@@ -589,22 +651,22 @@ public enum DoctorCommand {
     }
 
     /// `codex` and `claude` are reported, never required yet.
-    static func toolChecks(_ context: CommandContext) -> [Check] {
+    static func toolChecks(_ context: CommandContext, shown: (String) -> String = { $0 }) -> [Check] {
         ["codex", "claude"].map { name in
             let tool = FoundTool.find(name, in: context.searchPath)
-            return Check(name: name, ok: true, text: tool.path.map { "found at \($0)" } ?? "not found", fix: nil)
+            return Check(name: name, ok: true, text: tool.path.map { "found at \(shown($0))" } ?? "not found", fix: nil)
         }
     }
 
     /// Warm-up's own folder must be 700 and each of its files 600, owned by this user, and not links.
-    static func folderChecks(_ context: CommandContext) -> [Check] {
+    static func folderChecks(_ context: CommandContext, shown: (String) -> String = { $0 }) -> [Check] {
         let folder = context.locations.appFolder.path
         var info = stat()
         guard lstat(folder, &info) == 0 else {
-            return [Check(name: "private folder", ok: false, text: "missing: \(folder)", fix: Self.reconnectFix)]
+            return [Check(name: "private folder", ok: false, text: "missing: \(shown(folder))", fix: Self.reconnectFix)]
         }
         guard (info.st_mode & S_IFMT) == S_IFDIR, info.st_uid == getuid() else {
-            return [Check(name: "private folder", ok: false, text: "not a folder of yours: \(folder)", fix: nil)]
+            return [Check(name: "private folder", ok: false, text: "not a folder of yours: \(shown(folder))", fix: nil)]
         }
         var checks: [Check] = []
         let mode = info.st_mode & 0o777
@@ -613,7 +675,7 @@ public enum DoctorCommand {
                 ? Check(name: "private folder", ok: true, text: "700", fix: nil)
                 : Check(
                     name: "private folder", ok: false, text: String(format: "%o, should be 700", mode),
-                    fix: "chmod 700 \"\(folder)\""))
+                    fix: "chmod 700 \"\(shown(folder))\""))
         for file in CommandLocations.appFiles {
             let path = folder + "/" + file.name
             var fileInfo = stat()
@@ -625,23 +687,33 @@ public enum DoctorCommand {
                 checks.append(
                     Check(
                         name: file.name, ok: false, text: String(format: "%o, should be 600", fileMode),
-                        fix: "chmod 600 \"\(path)\""))
+                        fix: "chmod 600 \"\(shown(path))\""))
             }
         }
         return checks
+    }
+
+    /// The saved status to judge wakes by: only one of the connected engine installation.
+    static func wakeStatus(_ context: CommandContext) -> SavedStatus? {
+        guard case let .success(binding) = context.binding else { return nil }
+        return context.saved.flatMap { $0.installationId == binding.installationId ? $0 : nil }
+    }
+
+    static func slots(_ saved: SavedStatus, context: CommandContext) -> [WakeReadiness.Slot] {
+        WakeReadiness.slots(
+            next: saved.status.next, scheduleZone: saved.status.schedule.zone, projection: saved.projection,
+            local: context.zone)
     }
 
     /// One `pmset` read judged by `WakeReadiness.plan` against the saved status's projection, in Mac
     /// local time, as the app does.
     static func wakes(_ context: CommandContext, pmset: String?) -> Wakes {
         guard let pmset else { return Wakes(read: false, lastBookedDay: nil, unbooked: []) }
-        guard let saved = context.saved else {
+        guard let saved = Self.wakeStatus(context) else {
             let plan = WakeReadiness.plan(pmset: pmset, slots: [])
             return Wakes(read: true, lastBookedDay: plan.lastBookedDay, unbooked: [])
         }
-        let slots = WakeReadiness.slots(
-            next: saved.status.next, scheduleZone: saved.status.schedule.zone, projection: saved.projection,
-            local: context.zone)
+        let slots = Self.slots(saved, context: context)
         let plan = WakeReadiness.plan(pmset: pmset, slots: slots)
         var seen = Set<String>()
         let unbooked = slots.filter { plan.readiness($0.id) == .notScheduled }
@@ -687,11 +759,25 @@ public enum DoctorCommand {
     static func wakeCheck(_ wakes: Wakes, context: CommandContext) -> Check {
         guard wakes.read else { return Check(name: "wakes", ok: false, text: Self.wakesUnreadable, fix: nil) }
         let booked = wakes.lastBookedDay.map { "booked through \(Self.dayText($0))" } ?? "none booked"
-        guard context.saved != nil else {
+        guard let saved = Self.wakeStatus(context) else {
             return Check(
                 name: "wakes", ok: true, text: booked + "; no saved status to check the warm-ups against", fix: nil)
         }
-        guard !wakes.unbooked.isEmpty else { return Check(name: "wakes", ok: true, text: booked, fix: nil) }
+        let upcoming = Self.slots(saved, context: context).contains { slot in
+            Self.instant(date: slot.date, time: slot.admission, zone: context.zone).map { $0 > context.now } ?? false
+        }
+        guard upcoming else {
+            return Check(
+                name: "wakes", ok: true,
+                text: booked + "; the saved status has no coming warm-up to check. Open Warm-up to refresh it",
+                fix: nil)
+        }
+        guard !wakes.unbooked.isEmpty else {
+            let readAt = Date(timeIntervalSince1970: Double(saved.readAt) / 1000)
+            let old = context.now.timeIntervalSince(readAt) > 86_400
+            let age = StatusCommand.ageLine(readAt: readAt, now: context.now, zone: context.zone)
+            return Check(name: "wakes", ok: true, text: old ? "\(booked); saved status \(age)" : booked, fix: nil)
+        }
         let missing = wakes.unbooked.map { Self.momentText($0, zone: context.zone) }.joined(separator: ", ")
         return Check(name: "wakes", ok: false, text: booked + "; no wake booked before \(missing)", fix: Self.wakeFix)
     }
@@ -713,7 +799,7 @@ public enum DoctorCommand {
         }
         guard let signer else {
             return Check(
-                name: "signature", ok: false, text: "unsigned or unreadable",
+                name: "signature", ok: false, text: "unsigned, changed since it was signed, or unreadable",
                 fix: "Install a build made by Scripts/package_app.sh.")
         }
         guard signer == Self.expectedSigner else {

@@ -58,12 +58,26 @@ if [ "$ADHOC" = 1 ]; then
     fi
     SIGN_AS=-
 else
-    if ! security find-identity -v -p codesigning | grep -F "\"$IDENTITY\"" >/dev/null; then
+    # The certificate's own fingerprint, so a second one with the same name can never sign by accident.
+    SIGN_AS=$(security find-identity -v -p codesigning | grep -F "\"$IDENTITY\"" | awk '{print $2}' | sort -u)
+    if [ -z "$SIGN_AS" ]; then
         echo "No \"$IDENTITY\" code-signing certificate in your keychain; create it as the README's \"Signing certificate\" section shows, then run this again. A new self-signed certificate stays hidden from this check until it is trusted: in Keychain Access open the certificate, then Trust, and set Code Signing to \"Always Trust\". Nothing was built or changed." >&2
         exit 4
     fi
-    SIGN_AS=$IDENTITY
+    if [ "$(printf '%s\n' "$SIGN_AS" | wc -l)" -ne 1 ]; then
+        echo "More than one \"$IDENTITY\" certificate is in your keychain, so it is not clear which one to use. Remove or rename the others in Keychain Access, then run this again. Nothing was built or changed." >&2
+        exit 4
+    fi
 fi
+
+# A run cut off by a power loss or a forced quit cannot clean up: the old app then waits in its staging
+# folder. Say so before anything else is built.
+for left in "$(dirname "$OUT")"/.Warm-up-stage.*/old/*; do
+    if [ -e "$left" ]; then
+        echo "An earlier run was cut off and kept the old copy here: $left. Move it back to $OUT if it is missing there, or delete that staging folder, then run this again. Nothing was built or changed." >&2
+        exit 9
+    fi
+done
 
 cd "$ROOT"
 swift build -c release --product WarmupMenu
@@ -85,7 +99,9 @@ OLD="$STAGE/old"
 SWAPPED=0 NEW_APP_IN=0 NEW_DSYM_IN=0
 # On any exit before the swap finished: only what this run moved into OUT is removed, then whatever
 # was set aside goes back. If anything cannot be put back, the staging folder is kept and named.
+# A second Ctrl-C must not stop the putting back, so signals are ignored here.
 cleanup() {
+    trap '' INT TERM HUP
     set +e
     restored=1
     if [ "$SWAPPED" = 0 ]; then
@@ -102,7 +118,7 @@ cleanup() {
     fi
 }
 trap cleanup EXIT
-trap 'exit 130' INT TERM HUP
+trap 'trap "" INT TERM HUP; exit 130' INT TERM HUP
 NEW="$STAGE/$APP_NAME"
 mkdir -p "$NEW/Contents/MacOS" "$NEW/Contents/Resources" "$NEW/Contents/Helpers"
 cat > "$NEW/Contents/Info.plist" <<PLIST

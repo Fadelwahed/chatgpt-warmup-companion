@@ -14,7 +14,12 @@ struct GlobalOptions: ParsableArguments {
     @Flag(help: "Indent the JSON.")
     var pretty = false
 
-    @Flag(help: "Show account names as \"Account N\". The app's \"Hide account names\" switch also applies.")
+    @Flag(
+        help: """
+            Show account names as "Account N" and hide private folder names and email addresses. The app's \
+            "Hide account names" switch also applies.
+            """
+    )
     var redact = false
 
     var output: OutputOptions { OutputOptions(json: self.json, pretty: self.pretty, redact: self.redact) }
@@ -55,14 +60,7 @@ enum Run {
     /// which also follows the link the install button makes.
     static var app: AppInfo {
         guard let executable = Bundle.main.executableURL?.resolvingSymlinksInPath() else { return .outside }
-        let folder = executable.deletingLastPathComponent()
-        guard folder.path.hasSuffix("/Contents/Helpers"),
-            let bundle = Bundle(url: folder.deletingLastPathComponent().deletingLastPathComponent()),
-            let identifier = bundle.bundleIdentifier, identifier.hasPrefix(AppSettings.suiteName)
-        else { return .outside }
-        return AppInfo(
-            version: bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
-            build: bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String, bundlePath: bundle.bundlePath)
+        return AppInfo.around(executable: executable)
     }
 
     static func emit(_ output: CommandOutput) {
@@ -80,8 +78,7 @@ extension Warmctl {
     struct Status: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             abstract: "The state in one sentence, the next warm-up and what needs you, with the reading's age.",
-            discussion:
-                "Prints the app's saved status whatever its age. Exit 0 means a state was printed, not that all is clear; 69 means it could not be read."
+            discussion: StatusCommand.savedHelp
         )
 
         @OptionGroup var global: GlobalOptions
@@ -146,13 +143,16 @@ enum Probe {
         return String(data: output.stdout, encoding: .utf8)
     }
 
-    /// The leaf signing certificate's name of the app bundle, read from its code signature.
+    /// The leaf signing certificate's name of the app bundle, read from its code signature. Nil unless the
+    /// signature is valid for every file it covers, the helper included.
     static func signer(_ bundlePath: String?) -> String? {
         guard let bundlePath else { return nil }
         var code: SecStaticCode?
         guard SecStaticCodeCreateWithPath(URL(fileURLWithPath: bundlePath) as CFURL, [], &code) == errSecSuccess,
             let code
         else { return nil }
+        let checks = SecCSFlags(rawValue: kSecCSCheckAllArchitectures | kSecCSStrictValidate | kSecCSCheckNestedCode)
+        guard SecStaticCodeCheckValidity(code, checks, nil) == errSecSuccess else { return nil }
         var info: CFDictionary?
         let flags = SecCSFlags(rawValue: kSecCSSigningInformation)
         guard SecCodeCopySigningInformation(code, flags, &info) == errSecSuccess,

@@ -310,6 +310,51 @@ final class FakeReader: LiveStatusReader, @unchecked Sendable {
         #expect(output.stdout.hasPrefix(StatusCommand.readNowLine + "\n"))
     }
 
+    /// A saved status is not believed when its time is in the future, its form is another version's, or its
+    /// schedule is not the status's own. Each reads live once, as a missing one does. Age alone never does.
+    @Test func aSavedStatusThatCannotBeTrustedReadsLiveOnce() async throws {
+        func saved(
+            schemaVersion: Int = SavedStatus.schemaVersion, readAt: Int = F0b.observed, observedAt: Int = F0b.observed,
+            projection: ScheduleProjection? = nil
+        ) throws -> SavedStatus {
+            let saved = SavedStatus(
+                installationId: F0b.installation, readAt: readAt, engineVersion: "1.3.0", observedAt: observedAt,
+                status: try F0b.status(), projection: try projection ?? F0b.projection(), history: nil)
+            var file = try #require(
+                try JSONSerialization.jsonObject(with: try JSONEncoder().encode(saved)) as? [String: Any])
+            file["schemaVersion"] = schemaVersion
+            return try JSONDecoder().decode(SavedStatus.self, from: try JSONSerialization.data(withJSONObject: file))
+        }
+        let nextYear = F0b.observed + 365 * 86_400_000
+        let otherRevision = try F0b.projection { $0["scheduleRevision"] = 99 }
+        let cases: [(name: String, saved: SavedStatus, reads: Int)] = [
+            ("good", try saved(), 0),
+            ("a minute ahead of this clock", try saved(readAt: F0b.observed + 60_000), 0),
+            ("exactly five minutes ahead", try saved(readAt: F0b.observed + 300_000), 0),
+            ("just over five minutes ahead", try saved(readAt: F0b.observed + 301_000), 1),
+            ("another version of the file", try saved(schemaVersion: SavedStatus.schemaVersion + 1), 1),
+            ("read in the future", try saved(readAt: nextYear), 1),
+            ("observed in the future", try saved(observedAt: nextYear), 1),
+            ("a schedule of another revision", try saved(projection: otherRevision), 1),
+        ]
+        for item in cases {
+            let reader = FakeReader(answer: try self.live())
+            let output = await StatusCommand.run(
+                F0b.context(saved: item.saved), reader: reader, fresh: false, options: OutputOptions())
+            #expect(reader.calls == item.reads, "\(item.name)")
+            #expect(output.stdout.hasPrefix(StatusCommand.readNowLine + "\n") == (item.reads == 1), "\(item.name)")
+        }
+        let old = FakeReader(answer: nil)
+        let output = await StatusCommand.run(
+            F0b.context(saved: try saved(), now: nextYear), reader: old, fresh: false, options: OutputOptions())
+        #expect(old.calls == 0)
+        #expect(output.stdout.hasPrefix("as of 12 Nov 2026 06:00\n"))
+    }
+
+    @Test func plainHelpSaysWhenItReadsLive() {
+        #expect(StatusCommand.savedHelp.contains("no saved status it can use, it reads live once"))
+    }
+
     @Test func aFailedLiveReadExits69() async throws {
         let reader = FakeReader(answer: nil)
         let output = await StatusCommand.run(
@@ -570,19 +615,178 @@ extension StatusCommandLinePairing {
         }
     }
 
-    @Test func shortNicknamesReplaceWholeWordsAndNeverJSONKeys() async throws {
+    @Test func shortNicknamesReplaceWholeWordsAndNeverChangeAReply() async throws {
         let names = AccountNames(names: ["enr_01": "ok", "enr_02": "A"])
         let redactor = Redactor(order: ["enr_01", "enr_02"], names: names, active: true)
         #expect(redactor.apply("ok, A and Account all") == "Account 1, Account 2 and Account all")
-        #expect(
-            redactor.applyJSON(#"{"ok" : true, "text" : "ok is A", "name" : "ok"}"#)
-                == #"{"ok" : true, "text" : "Account 1 is Account 2", "name" : "Account 1"}"#)
+        // A reply is built from checked values, so a nickname never changes one of them.
+        let reply1 = CommandOutput(stdout: #"{"ok" : true, "name" : "ok"}"#, stderr: "ok failed", code: 0)
+        #expect(redactor.apply(reply1).stdout == reply1.stdout)
+        #expect(redactor.apply(reply1).stderr == "Account 1 failed")
         let context = F0b.context(saved: try F0b.saved(), names: names)
         let json = DoctorCommand.run(
             context, probes: DoctorCommand.Probes(pmset: nil, signer: nil),
             options: OutputOptions(json: true, redact: true))
         let reply = try JSONDecoder().decode(DoctorCommand.JSONReply.self, from: Data(json.stdout.utf8))
         #expect(!reply.checks.isEmpty)
+    }
+
+    /// Nicknames that are also words, codes, versions and tools in the replies: hiding names changes no reply.
+    @Test func aNicknameNeverChangesAValueInAReply() async throws {
+        let words = [
+            "live", "snapshot", "scheduled", "upcoming", "running", "node", "codex", "1.3.0", "All", "good", "Ready",
+            "Account", "wakes", "read", "now", "1",
+        ]
+        for word in words {
+            let names = AccountNames(names: ["enr_01": word])
+            let reader = FakeReader(answer: try self.live())
+            for json in [false, true] {
+                for saved in [try F0b.saved(), nil] {
+                    // Status and doctor's saved part print no path, so the whole output must stay the same.
+                    let context = F0b.context(saved: saved, names: names)
+                    let shown = await StatusCommand.run(
+                        context, reader: reader, fresh: false, options: OutputOptions(json: json))
+                    let hidden = await StatusCommand.run(
+                        context, reader: reader, fresh: false, options: OutputOptions(json: json, redact: true))
+                    #expect(shown == hidden, "\(word)")
+                }
+            }
+            let options = OutputOptions(json: true, redact: true)
+            let context = F0b.context(saved: try F0b.saved(), names: names)
+            let status = await StatusCommand.run(context, reader: reader, fresh: true, options: options)
+            #expect(
+                try JSONDecoder().decode(StatusCommand.JSONReply.self, from: Data(status.stdout.utf8)).source == .live)
+            let version = try JSONDecoder().decode(
+                VersionCommand.JSONReply.self, from: Data(VersionCommand.run(context, options: options).stdout.utf8))
+            #expect(version.tools.map(\.name) == ["node", "codex", "claude"])
+            #expect(version.engineVersion == "1.3.0")
+        }
+    }
+
+    func live() throws -> StatusCLI.Snapshot { try F0b.saved().snapshot }
+
+    /// Below every folder that may be shown, a private one is hidden, in the text and in JSON.
+    @Test func aPrivateFolderInsideAKnownOneIsHidden() throws {
+        let home = "/Users/example"
+        let known = Redactor.knownFolders.union(Redactor.knownRoots).union([
+            home, home + "/.local/bin", home + "/Library", home + "/Library/Application Support/local.warmup.menu",
+            "/opt/homebrew/opt/node@22/bin", "/opt/homebrew/opt", "/usr/local/Cellar", "/Applications", "/private/tmp",
+        ])
+        let redactor = Redactor(order: [], names: AccountNames(), home: home, active: true)
+        for folder in known {
+            for inside in ["/PrivateClient", "/PrivateClient/bin", "/PrivateClient/node", "/PrivateClient/codex"] {
+                #expect(!redactor.path(folder + inside).contains("PrivateClient"), "\(folder)")
+            }
+            let context = CommandContext(
+                locations: CommandLocations(home: home, isAccountHome: false), settings: CommandSettings(),
+                binding: .success(
+                    EngineBinding(
+                        nodePath: folder + "/PrivateClient/node", scriptPath: folder + "/PrivateClient/warmup.mjs",
+                        engineBuild: F0b.build, installationId: F0b.installation, capabilityVersion: 1)),
+                saved: nil, now: Date(timeIntervalSince1970: Double(F0b.observed) / 1000), zone: F0b.zone,
+                app: .outside, searchPath: [folder + "/PrivateClient/bin"])
+            for json in [false, true] {
+                let options = OutputOptions(json: json, redact: true)
+                for output in [
+                    ReadsCommand.run(context, options: options), VersionCommand.run(context, options: options),
+                    DoctorCommand.run(
+                        context, probes: DoctorCommand.Probes(pmset: nil, signer: nil), options: options),
+                ] { #expect(!output.stdout.contains("PrivateClient"), "\(folder)") }
+            }
+        }
+        // What a person needs to see stays.
+        for path in [
+            "/usr/bin", "/opt/homebrew/bin/codex", "/opt/homebrew/opt/node@22/bin/node",
+            "/opt/homebrew/Cellar/node@22/22.21.1_2/bin/node",
+        ] { #expect(redactor.path(path) == path) }
+        #expect(redactor.path(home + "/.local/bin/claude") == "$HOME/.local/bin/claude")
+        #expect(redactor.path("/usr/local/PrivateClient/bin") == "/usr/local/…")
+        #expect(redactor.path("/Users/example2/bin") == Redactor.hiddenFolder)
+    }
+
+    @Test func theLastNetHidesPrivateShapesOnly() {
+        let hide = Redactor.hideShapes
+        #expect(hide("a person@private.example b") == "a (email hidden) b")
+        #expect(hide("at /Volumes/Disk/PrivateClient/file, then") == "at (folder hidden), then")
+        #expect(hide("enr_01 stopped") == "(account hidden) stopped")
+        for kept in ["/opt/homebrew/opt/node@22/bin", "python@3.12", "$HOME/.local/bin", "$HOME/…"] {
+            #expect(hide(kept) == kept)
+        }
+    }
+
+    @Test func anotherCertificatesNameIsHidden() {
+        let app = AppInfo(version: "0.7.13", build: "30", bundlePath: "/Applications/Warm-up.app")
+        for json in [false, true] {
+            let output = DoctorCommand.run(
+                F0b.context(saved: nil, app: app),
+                probes: DoctorCommand.Probes(pmset: nil, signer: "Developer: Private Person"),
+                options: OutputOptions(json: json, redact: true))
+            #expect(!output.stdout.contains("Private Person"))
+            #expect(output.stdout.contains("signed by another certificate"))
+        }
+    }
+
+    @Test func aFolderNamedLikeAToolIsNotATool() throws {
+        let base = try F0b.temporaryFolder()
+        try FileManager.default.createDirectory(
+            at: base.appendingPathComponent("one/codex"), withIntermediateDirectories: true)
+        #expect(FoundTool.find("codex", in: [base.path + "/one"]).path == nil)
+        try FileManager.default.createDirectory(
+            at: base.appendingPathComponent("two"), withIntermediateDirectories: true)
+        let tool = base.appendingPathComponent("two/codex").path
+        #expect(
+            FileManager.default.createFile(
+                atPath: tool, contents: Data("#!/bin/sh\n".utf8), attributes: [.posixPermissions: 0o755]))
+        #expect(FoundTool.find("codex", in: [base.path + "/one", base.path + "/two"]).path == tool)
+    }
+
+    /// Private words in every place a path or a name can come from: none may be printed, by any command, in
+    /// either form, on either stream, from the saved status or a live read whose accounts are new.
+    @Test func redactHidesPrivateFoldersNamesAndEmails() async throws {
+        let home = "/Users/privateuser"
+        let names = AccountNames(names: ["enr_01": "Secret \"Quoted\" Name", "enr_02": "person@private.example"])
+        let binding = EngineBinding(
+            nodePath: home + "/privatetools/node", scriptPath: "/Volumes/PrivateDisk/privateproject/warmup.mjs",
+            engineBuild: F0b.build, installationId: F0b.installation, capabilityVersion: 1)
+        func context(saved: SavedStatus?) -> CommandContext {
+            CommandContext(
+                locations: CommandLocations(home: home, isAccountHome: false), settings: CommandSettings(),
+                binding: .success(binding), saved: saved, names: names,
+                now: Date(timeIntervalSince1970: Double(F0b.observed) / 1000), zone: F0b.zone, app: .outside,
+                searchPath: [
+                    "/usr/bin", "/opt/homebrew/bin", home + "/.local/bin", home + "/privatefolder/bin",
+                    "/private-company/bin", home + "/.local/bin/../../privatefolder",
+                ])
+        }
+        let live = try F0b.saved().snapshot
+        let words = ["private", "Secret", "Quoted", "enr_0"]
+        for saved in [try F0b.saved(), nil] {
+            for json in [false, true] {
+                let options = OutputOptions(json: json, redact: true)
+                var outputs = try await self.allOutputs(context(saved: saved), options)
+                outputs.append(
+                    await StatusCommand.run(
+                        context(saved: saved), reader: FakeReader(answer: live), fresh: true, options: options))
+                for output in outputs {
+                    // "private folder" is the name of one of doctor's checks.
+                    let shown = (output.stdout + (output.stderr ?? "")).replacingOccurrences(
+                        of: "private folder", with: "")
+                    for word in words { #expect(!shown.localizedCaseInsensitiveContains(word), "\(word): \(shown)") }
+                    if json, !output.stdout.isEmpty {
+                        #expect(throws: Never.self) { try JSONSerialization.jsonObject(with: Data(output.stdout.utf8)) }
+                    }
+                }
+            }
+        }
+        let reads = ReadsCommand.run(context(saved: nil), options: OutputOptions(redact: true)).stdout
+        #expect(reads.contains("$HOME/Library/Application Support/local.warmup.menu"))
+        #expect(reads.contains("$HOME/.local/bin"))
+        #expect(reads.contains("/opt/homebrew/bin"))
+        // An account that only the live read knows is numbered too.
+        let redactor = F0b.context(saved: nil).redactor(OutputOptions(redact: true), live: live.status)
+        #expect(redactor.apply("enr_02") == "Account 2")
+        // Without the option the real paths are printed.
+        #expect(ReadsCommand.run(context(saved: nil), options: OutputOptions()).stdout.contains(home))
     }
 
     @Test func theAppsHideSwitchAppliesWithoutRedact() async throws {
@@ -648,6 +852,79 @@ extension StatusCommandLinePairing {
         #expect(!line.contains("none booked"))
     }
 
+    func check(saved: SavedStatus?, now: Int = F0b.observed) -> DoctorCommand.Check {
+        let context = F0b.context(saved: saved, now: now)
+        return DoctorCommand.wakeCheck(
+            DoctorCommand.wakes(context, pmset: WarmctlExamples.bookedMornings), context: context)
+    }
+
+    @Test func anotherInstallationsStatusIsNotUsedForWakes() throws {
+        #expect(!self.check(saved: try F0b.saved()).ok)
+        let other = self.check(saved: try F0b.saved(installation: "install_other_02"))
+        #expect(other.text.hasSuffix("no saved status to check the warm-ups against"))
+        #expect(!other.ok && other.notChecked == true)
+    }
+
+    @Test func aStatusWithNoComingWarmUpSaysSo() throws {
+        let check = self.check(saved: try F0b.saved(), now: F0b.observed + 30 * 86_400_000)
+        #expect(check.text.contains("not checked: the saved status has no coming warm-up"))
+        #expect(check.text.hasSuffix("; saved status as of 12 Nov 06:00"))
+        #expect(!check.ok && check.notChecked == true)
+    }
+
+    /// Neither branch may pass as a success: not in the text, not in JSON, not in the exit code.
+    @Test func aWakeCheckThatWasNotMadeIsNeverASuccess() throws {
+        let old = F0b.observed + 30 * 86_400_000
+        for (saved, now) in [(nil, F0b.observed), (try F0b.saved(), old)] {
+            let context = F0b.context(saved: saved, now: now)
+            let probes = DoctorCommand.Probes(pmset: WarmctlExamples.bookedAll, signer: nil)
+            let text = DoctorCommand.run(context, probes: probes, options: OutputOptions())
+            #expect(text.code == 1)
+            #expect(text.stdout.contains("? wakes: "))
+            #expect(text.stdout.contains("Not checked: wakes, signature."))
+            let json = DoctorCommand.run(context, probes: probes, options: OutputOptions(json: true))
+            #expect(json.code == 1)
+            let reply = try JSONDecoder().decode(DoctorCommand.JSONReply.self, from: Data(json.stdout.utf8))
+            let wakes = try #require(reply.checks.first { $0.name == "wakes" })
+            #expect(!reply.ok && !wakes.ok && wakes.notChecked == true)
+        }
+        let good = DoctorCommand.Check(name: "a", ok: true, text: "", fix: nil)
+        let open = DoctorCommand.Check(name: "wakes", ok: false, text: "", fix: nil, notChecked: true)
+        #expect(DoctorCommand.summary([good]) == "No problems found.")
+        #expect(DoctorCommand.summary([good, open]) == "No problems found. Not checked: wakes.")
+    }
+
+    @Test func aPausedScheduleNeedsNoWakesWhileTheStatusIsRecent() throws {
+        let paused = SavedStatus(
+            installationId: F0b.installation, readAt: F0b.observed, engineVersion: "1.3.0", observedAt: F0b.observed,
+            status: try F0b.status {
+                $0["scheduleEnabled"] = false
+                $0["next"] = NSNull()
+            },
+            projection: try F0b.projection { reply in
+                reply["days"] = (reply["days"] as? [[String: Any]])?.map { day in
+                    day.merging(["admissions": [Any]()]) { $1 }
+                }
+            }, history: nil)
+        let recent = self.check(saved: paused)
+        #expect(recent.ok && recent.notChecked == nil && recent.text.hasSuffix("scheduling is paused"))
+        let old = self.check(saved: paused, now: F0b.observed + 2 * 86_400_000)
+        #expect(!old.ok && old.notChecked == true)
+    }
+
+    @Test func aMissingWakeAlsoShowsTheAgeOfAnOldStatus() throws {
+        let check = self.check(saved: try F0b.saved(), now: F0b.observed + 2 * 86_400_000)
+        #expect(check.text.contains("no wake booked before"))
+        #expect(check.text.hasSuffix("; saved status as of 12 Nov 06:00"))
+    }
+
+    @Test func anOldStatusShowsItsAgeInTheWakeCheck() throws {
+        let context = F0b.context(saved: try F0b.saved(), now: F0b.observed + 2 * 86_400_000)
+        let wakes = DoctorCommand.wakes(context, pmset: WarmctlExamples.bookedAll)
+        let check = DoctorCommand.wakeCheck(wakes, context: context)
+        #expect(check.text == "booked through Wed 18 Nov; saved status as of 12 Nov 06:00")
+    }
+
     @Test func doctorExitsOneOnAProblemAndNeverReadsLive() throws {
         let output = DoctorCommand.run(
             F0b.context(saved: try F0b.saved()), probes: DoctorCommand.Probes(pmset: nil, signer: nil),
@@ -680,6 +957,77 @@ extension StatusCommandLinePairing {
         chmod(file, 0o600)
         let fixed = DoctorCommand.folderChecks(context)
         #expect(fixed.allSatisfy { $0.ok })
+    }
+
+    /// A file that is there but cannot be looked at is said, never skipped; one that is not there is fine.
+    /// (Root may look anywhere, so there is nothing to refuse for it.)
+    @Test(.enabled(if: getuid() != 0)) func aFileDoctorCannotLookAtIsNotPassedOver() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let folder = CommandLocations(home: home.path, isAccountHome: false).appFolder.path
+        try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        let context = F0b.context(saved: nil, home: home.path)
+        chmod(folder, 0o700)
+        #expect(DoctorCommand.folderChecks(context).map(\.name) == ["private folder"])
+        chmod(folder, 0o600)
+        let checks = DoctorCommand.folderChecks(context).dropFirst()
+        #expect(checks.map(\.name) == CommandLocations.appFiles.map(\.name))
+        #expect(checks.allSatisfy { !$0.ok && $0.notChecked == true && $0.text.hasPrefix("could not be checked: ") })
+        chmod(folder, 0o700)
+    }
+
+    @Test func aFolderDoctorCannotLookAtIsNotCalledMissing() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: home) }
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        let context = F0b.context(saved: nil, home: home.path)
+        #expect(DoctorCommand.folderChecks(context).first?.text.hasPrefix("missing: ") == true)
+        // A link to itself: the folder behind it cannot be reached.
+        try FileManager.default.createSymbolicLink(
+            atPath: home.path + "/Library", withDestinationPath: home.path + "/Library")
+        let checks = DoctorCommand.folderChecks(context)
+        #expect(checks.count == 1)
+        #expect(checks.first?.ok == false && checks.first?.notChecked == true)
+        #expect(checks.first?.text.hasPrefix("could not be checked: ") == true)
+    }
+
+    /// Inside an app folder the command is never "a copy outside": a damaged app fails the check.
+    @Test func aDamagedAppIsNotTakenForACopyOutside() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let contents = root.appendingPathComponent("Warm-up.app/Contents")
+        let helper = contents.appendingPathComponent("Helpers/warmctl")
+        try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+        let info = contents.appendingPathComponent("Info.plist")
+        func plist(_ identifier: String) throws -> Data {
+            try PropertyListSerialization.data(
+                fromPropertyList: [
+                    "CFBundleIdentifier": identifier, "CFBundleShortVersionString": "0.7.13", "CFBundleVersion": "30",
+                ], format: .xml, options: 0)
+        }
+        func signature(_ app: AppInfo) throws -> DoctorCommand.Check {
+            // Even with a good signer: what the app says about itself cannot be read.
+            DoctorCommand.signatureCheck(F0b.context(saved: nil, app: app), signer: DoctorCommand.expectedSigner)
+        }
+
+        try plist("local.warmup.menu").write(to: info)
+        let whole = AppInfo.around(executable: helper)
+        #expect(whole.version == "0.7.13" && whole.build == "30" && !whole.damaged)
+        #expect(whole.bundlePath?.hasSuffix("/Warm-up.app") == true)
+        #expect(try signature(whole).ok)
+        #expect(AppInfo.around(executable: root.appendingPathComponent("warmctl")) == .outside)
+        #expect(try signature(.outside).ok)
+
+        for damage in [nil, Data("not a list".utf8), Data(), try plist("com.example.other")] as [Data?] {
+            try? FileManager.default.removeItem(at: info)
+            try damage?.write(to: info)
+            let app = AppInfo.around(executable: helper)
+            #expect(app.damaged && app.bundlePath != nil && app.version == nil)
+            let check = try signature(app)
+            #expect(!check.ok && check.notChecked != true && check.fix != nil)
+            let context = F0b.context(saved: nil, app: app)
+            #expect(!VersionCommand.run(context, options: OutputOptions()).stdout.contains("not inside"))
+        }
     }
 }
 
@@ -798,6 +1146,56 @@ extension StatusCommandLinePairing {
         #expect(CommandInstall.remove(link: brew + "/warmctl", helper: helper) == .removed(link: brew + "/warmctl"))
         #expect(CommandInstall.entry(at: brew + "/warmctl", helper: helper) == .none)
         #expect(FileManager.default.fileExists(atPath: helper))
+    }
+
+    /// Settings shows Remove for what is on disk, not for what was pressed since it opened.
+    @Test func removeIsOfferedForALinkMadeEarlier() throws {
+        let (base, helper, menu, home) = try self.setup()
+        let brew = base.appendingPathComponent("brew").path
+        let local = base.appendingPathComponent("local").path
+        func offered() -> String? { CommandInstall.installedLink(helper: helper, home: home, folders: [brew, local]) }
+        #expect(offered() == nil)
+        #expect(symlink(helper, local + "/warmctl") == 0)
+        #expect(offered() == local + "/warmctl")
+        // Replaced by another program's link: no longer ours to remove.
+        unlink(local + "/warmctl")
+        #expect(symlink(menu, local + "/warmctl") == 0)
+        #expect(offered() == nil)
+        let pane = try WarmctlName.read("Sources/WarmupMenu/Panes/SettingsPane.swift")
+        #expect(pane.contains(".onAppear { self.refresh() }"))
+        #expect(pane.contains("self.installedLink = CommandInstall.installedLink("))
+    }
+
+    /// Another program puts its own file, or its own link, in the place between the check and the removal.
+    @Test func removeNeverDeletesWhatTookTheLinksPlace() throws {
+        let (base, helper, menu, _) = try self.setup()
+        let brew = base.appendingPathComponent("brew").path
+        let link = brew + "/warmctl"
+        let swaps: [() -> Void] = [
+            { _ = FileManager.default.createFile(atPath: link, contents: Data("theirs".utf8)) },
+            { _ = symlink(menu, link) },
+        ]
+        for swap in swaps {
+            #expect(symlink(helper, link) == 0)
+            let outcome = CommandInstall.remove(link: link, helper: helper) {
+                unlink(link)
+                swap()
+            }
+            guard case .refused = outcome else {
+                Issue.record("removed what took the link's place")
+                return
+            }
+            #expect(try FileManager.default.contentsOfDirectory(atPath: brew) == ["warmctl"])
+            #expect(CommandInstall.entry(at: link, helper: helper) != .ours)
+            unlink(link)
+        }
+        // The link is gone by itself: nothing is left behind.
+        #expect(symlink(helper, link) == 0)
+        guard case .refused = CommandInstall.remove(link: link, helper: helper, afterCheck: { unlink(link) }) else {
+            Issue.record("removed a link that was gone")
+            return
+        }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: brew).isEmpty)
     }
 
     @Test func skipsAFolderThatIsNotWritable() throws {

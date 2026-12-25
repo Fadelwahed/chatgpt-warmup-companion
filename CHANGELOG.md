@@ -30,9 +30,10 @@ Notable changes to Warm-up: the engine (`warmup.mjs` and its modules) and the me
 
 ### App 0.7.13
 
-- New command line tool `warmctl` (inside the app at `Contents/Helpers/warmctl`): `status` prints the app's saved status with its age (`--fresh` reads live and starts the engine read-only), plus `doctor`, `version` and `reads`; `--json`, `--pretty` and `--redact` on each. `status` exits 0 when it printed a state and 69 when it could not.
+- New command line tool `warmctl` (inside the app at `Contents/Helpers/warmctl`): `status` prints the app's saved status with its age (with `--fresh`, or when there is no saved status it can use, it reads live and starts the engine read-only), plus `doctor`, `version` and `reads`; `--json`, `--pretty` and `--redact` on each. `status` exits 0 when it printed a state and 69 when it could not.
 - The app saves its last verified status round as `status-snapshot.json` for the command.
-- Settings › Advanced › "Install command line tool" links the command into a folder on the PATH without an administrator password, never replacing anything; Remove takes away only that link.
+- Settings › Advanced › "Install command line tool" links the command into a folder on the PATH without an administrator password, never replacing anything; Remove shows whenever that link is there and takes away only that link.
+- `package_app.sh` signs with the certificate's fingerprint and stops when two have the same name; it also stops when an earlier run was cut off and kept the old app aside, and a second stop signal no longer interrupts putting the old app back.
 - `ui/Scripts/perf_gate.sh` (Mac only), `package_app.sh --profiling`, a Keychain guard test, a Swift 6 mode test, a String Catalog in `WarmupCore`, and GitHub CI (build, Swift tests, swift-format lint, engine suite on Node 22).
 - First package dependency: apple/swift-argument-parser 1.8.2 (Apache-2.0).
 

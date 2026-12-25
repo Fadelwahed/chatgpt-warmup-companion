@@ -38,7 +38,8 @@ public enum CommandInstall {
     /// The helper inside an app bundle.
     public static func helperPath(appBundle: String) -> String { appBundle + "/Contents/Helpers/" + CommandName.binary }
 
-    /// Reads the entry at `path` without following it.
+    /// Reads the entry at `path` itself. A link's target is only looked up to tell a working link from a
+    /// broken one.
     public static func entry(at path: String, helper: String) -> Entry {
         var info = stat()
         guard lstat(path, &info) == 0 else { return .none }
@@ -76,6 +77,15 @@ public enum CommandInstall {
         let exists = FileManager.default.fileExists(atPath: fallback)
         guard !exists || writable(fallback) else { return .noFolder }
         return .install(link: link, createFolder: !exists, pathLine: Self.pathLine)
+    }
+
+    /// Our link as it is on disk now, nil when there is none. Settings asks this for its Remove button, so the
+    /// button does not depend on what was pressed before.
+    public static func installedLink(
+        helper: String, home: String, folders: [String] = Self.systemFolders
+    ) -> String? {
+        guard case let .installed(link) = Self.plan(helper: helper, home: home, folders: folders) else { return nil }
+        return link
     }
 
     public enum Outcome: Sendable, Equatable {
@@ -132,12 +142,22 @@ public enum CommandInstall {
         }
     }
 
-    /// Removes our link only, checking again just before unlinking that it is still exactly ours.
-    public static func remove(link: String, helper: String) -> Outcome {
-        guard Self.entry(at: link, helper: helper) == .ours else {
-            return .refused("Not removed: \(link) is not Warm-up's link. Nothing was changed.")
-        }
-        guard unlink(link) == 0 else { return .refused("Not removed: \(link) could not be removed.") }
-        return .removed(link: link)
+    /// Removes our link only. A name can change hands between a check and a delete, so the entry is first
+    /// moved to a name only this call knows, checked there, and deleted only when it is ours. Anything else
+    /// goes back, never over a newer entry. `afterCheck` lets a test change the entry at the worst moment.
+    public static func remove(link: String, helper: String, afterCheck: () -> Void = {}) -> Outcome {
+        let notOurs = "Not removed: \(link) is not Warm-up's link."
+        guard Self.entry(at: link, helper: helper) == .ours else { return .refused(notOurs + " Nothing was changed.") }
+        afterCheck()
+        let folder = (link as NSString).deletingLastPathComponent
+        let aside = folder + "/.\(CommandName.binary)-remove-\(UUID().uuidString)"
+        guard Self.move(link, to: aside) else { return .refused("Not removed: \(link) could not be removed.") }
+        let ours = Self.entry(at: aside, helper: helper) == .ours
+        if ours, unlink(aside) == 0 { return .removed(link: link) }
+        guard Self.move(aside, to: link) else { return .refused("\(notOurs) It is now at \(aside).") }
+        return .refused(ours ? "Not removed: \(link) could not be removed." : notOurs + " Nothing was changed.")
     }
+
+    /// Renames in one step and never replaces an entry already at `to`.
+    static func move(_ from: String, to: String) -> Bool { renamex_np(from, to, UInt32(RENAME_EXCL)) == 0 }
 }

@@ -37,6 +37,18 @@ public struct SavedStatus: Codable, Sendable, Equatable {
         self.history = history
     }
 
+    /// How far ahead of the Mac's clock a reading may be before it is not believed.
+    static let clockTolerance = 300
+
+    /// True when this file can be trusted at `now`: this version of the file, times that are not in the
+    /// future, and a schedule that belongs to the status. Its age never matters (D64).
+    public func isUsable(now: Date) -> Bool {
+        let latest = Int(now.timeIntervalSince1970) + Self.clockTolerance
+        return self.schemaVersion == Self.schemaVersion && self.readAt / 1000 <= latest
+            && self.observedAt / 1000 <= latest
+            && StatusCLI.paired(projection: self.projection, status: self.status, observedAt: self.observedAt)
+    }
+
     /// What `StatusCLI.render` takes.
     public var snapshot: StatusCLI.Snapshot {
         StatusCLI.Snapshot(

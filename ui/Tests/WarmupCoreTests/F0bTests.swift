@@ -1047,6 +1047,44 @@ extension StatusCommandLinePairing {
     }
 }
 
+// MARK: - A: the built command itself
+
+/// The tests above call the functions; these start the program, as a person would in Terminal.
+@Suite struct WarmctlProgram {
+    private final class Finder {}
+
+    /// The built `warmctl`, beside the test bundle.
+    static func program() throws -> String {
+        let bundle = Bundle(for: Finder.self)
+        let folders = [bundle.bundleURL.deletingLastPathComponent(), bundle.bundleURL]
+        let found = folders.map { $0.appendingPathComponent(CommandName.binary).path }
+            .first { FileManager.default.isExecutableFile(atPath: $0) }
+        return try #require(found, "warmctl is not beside the tests in \(folders.map(\.path))")
+    }
+
+    static func run(_ arguments: [String], home: URL) async throws -> ProcessOutput {
+        try await ProcessRunner().run(
+            executable: try Self.program(), arguments: arguments,
+            environment: ["HOME": home.path, "PATH": "/usr/bin:/bin"],
+            workingDirectory: "/", timeout: .seconds(20), terminateOnOverflow: true)
+    }
+
+    @Test func doctorAnswersInAnEmptyHome() async throws {
+        let home = try F0b.temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let text = try await Self.run(["doctor"], home: home)
+        let said = String(decoding: text.stdout + text.stderr, as: UTF8.self)
+        #expect(text.exitCode == CommandOutput.failure && !text.terminatedBySignal, "\(text.exitCode): \(said)")
+        #expect(said.contains("signature: not checked") && said.contains("Problems found"), "\(said)")
+
+        let json = try await Self.run(["doctor", "--json"], home: home)
+        #expect(json.exitCode == CommandOutput.failure && !json.terminatedBySignal)
+        let reply = try JSONDecoder().decode(DoctorCommand.JSONReply.self, from: json.stdout)
+        #expect(!reply.ok && reply.checks.contains { $0.name == "signature" })
+        #expect(try FileManager.default.contentsOfDirectory(atPath: home.path).isEmpty)
+    }
+}
+
 // MARK: - A: locations and settings
 
 @Suite struct WarmctlLocations {

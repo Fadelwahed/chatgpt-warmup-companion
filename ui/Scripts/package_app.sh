@@ -29,8 +29,8 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
 OUT=${1:-"$ROOT/.build/stage"}
 case "$OUT" in /*) ;; *) echo "output must be absolute" >&2; exit 2 ;; esac
 BUNDLE_ID=local.warmup.menu
-VERSION=0.7.13
-BUILD=30
+VERSION=0.7.14
+BUILD=31
 HELPER=warmctl
 APP_NAME=Warm-up.app
 DISPLAY_NAME=Warm-up

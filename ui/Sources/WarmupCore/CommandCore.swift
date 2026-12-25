@@ -390,7 +390,7 @@ public struct FoundTool: Codable, Sendable, Equatable {
 
 public enum VersionCommand {
     /// The command's own version; `package_app.sh` stamps the same number on the app (a test checks it).
-    public static let version = "0.7.13"
+    public static let version = "0.7.14"
 
     public struct JSONReply: Codable, Sendable, Equatable {
         public let schemaVersion: Int

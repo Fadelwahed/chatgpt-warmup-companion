@@ -2,7 +2,8 @@ import AppKit
 import SwiftUI
 import WarmupCore
 
-/// The Help window (F16): one reusable window with the plain-words guide from `HelpText`.
+/// The Help window (F16): one reusable window with what changed (`WhatsNew`) above the
+/// plain-words guide from `HelpText`.
 @MainActor
 final class HelpWindowController {
     private(set) var window: NSWindow?
@@ -33,20 +34,27 @@ private struct HelpView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
+                ForEach(WhatsNew.releases, id: \.version) { release in
+                    self.section(heading: release.heading, body: release.body)
+                }
                 ForEach(Array(HelpText.sections.enumerated()), id: \.offset) { _, section in
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(section.heading)
-                            .font(.headline)
-                            .accessibilityAddTraits(.isHeader)
-                        Text(section.body)
-                            .textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+                    self.section(heading: section.heading, body: section.body)
                 }
             }
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(minWidth: 360, minHeight: 300)
+    }
+
+    private func section(heading: String, body: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(heading)
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+            Text(body)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 }

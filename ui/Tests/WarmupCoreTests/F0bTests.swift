@@ -490,7 +490,7 @@ extension StatusCommandLinePairing {
     }
 
     @Test func versionJSONMatchesItsExample() throws {
-        let app = AppInfo(version: "0.7.13", build: "30", bundlePath: "/Applications/Warm-up.app")
+        let app = AppInfo(version: "0.7.14", build: "31", bundlePath: "/Applications/Warm-up.app")
         let output = VersionCommand.run(
             F0b.context(saved: try F0b.saved(), app: app), options: OutputOptions(json: true, pretty: true))
         #expect(try F0b.matchesExample("version", output.stdout))

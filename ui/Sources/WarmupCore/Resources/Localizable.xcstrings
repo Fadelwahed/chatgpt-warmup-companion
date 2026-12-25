@@ -12,6 +12,42 @@
           }
         }
       }
+    },
+    "whatsnew.0.7.13.command" : {
+      "comment" : "One line under \"What's new\" in Help.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A new command, warmctl, shows Warm-up's status in Terminal."
+          }
+        }
+      }
+    },
+    "whatsnew.0.7.13.install" : {
+      "comment" : "One line under \"What's new\" in Help.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Settings › Advanced can install or remove that command."
+          }
+        }
+      }
+    },
+    "whatsnew.0.7.14.help" : {
+      "comment" : "One line under \"What's new\" in Help.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Help now starts with what changed in each version."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

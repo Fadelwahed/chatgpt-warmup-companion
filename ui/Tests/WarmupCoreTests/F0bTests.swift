@@ -1018,7 +1018,15 @@ extension StatusCommandLinePairing {
         #expect(AppInfo.around(executable: root.appendingPathComponent("warmctl")) == .outside)
         #expect(try signature(.outside).ok)
 
-        for damage in [nil, Data("not a list".utf8), Data(), try plist("com.example.other")] as [Data?] {
+        try plist("local.warmup.menu.profiling").write(to: info)
+        #expect(!AppInfo.around(executable: helper).damaged)
+
+        // A name that only starts like Warm-up's is another app.
+        let others = try ["com.example.other", "local.warmup.menu.other", "local.warmup.menubar", "LOCAL.warmup.menu"]
+            .map(plist)
+        let nameless = try PropertyListSerialization.data(
+            fromPropertyList: ["CFBundleVersion": "30"], format: .xml, options: 0)
+        for damage in [nil, Data("not a list".utf8), Data(), nameless] + others as [Data?] {
             try? FileManager.default.removeItem(at: info)
             try damage?.write(to: info)
             let app = AppInfo.around(executable: helper)
@@ -1027,6 +1035,14 @@ extension StatusCommandLinePairing {
             #expect(!check.ok && check.notChecked != true && check.fix != nil)
             let context = F0b.context(saved: nil, app: app)
             #expect(!VersionCommand.run(context, options: OutputOptions()).stdout.contains("not inside"))
+            // The whole answer says it too, as text and as JSON.
+            let probes = DoctorCommand.Probes(pmset: nil, signer: DoctorCommand.expectedSigner)
+            let text = DoctorCommand.run(context, probes: probes, options: OutputOptions())
+            #expect(text.code == CommandOutput.failure && text.stdout.contains("! signature: this app is damaged"))
+            let json = DoctorCommand.run(context, probes: probes, options: OutputOptions(json: true))
+            let reply = try JSONDecoder().decode(DoctorCommand.JSONReply.self, from: Data(json.stdout.utf8))
+            #expect(json.code == CommandOutput.failure && !reply.ok)
+            #expect(reply.checks.contains { $0.name == "signature" && !$0.ok })
         }
     }
 }

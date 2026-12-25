@@ -16,6 +16,7 @@ A native macOS menu-bar companion for the existing Warm-up CLI. The CLI and its 
 
 - **Help** starts with what changed in the newest versions, at most three, above the guide. The words ship in the String Catalog: nothing is downloaded or saved, and it works without an engine. A line whose words are missing is left out.
 - **For each release:** add the version on top of `WhatsNew.keys` and its lines to the String Catalog. A test fails when the app's version is not the first one listed.
+- **`warmctl doctor`** accepts only `local.warmup.menu` and `local.warmup.menu.profiling` as the app around it.
 
 ## Version 0.7.13 (5 December 2026): the `warmctl` command
 

@@ -27,6 +27,7 @@ Notable changes to Warm-up: the engine (`warmup.mjs` and its modules) and the me
 ### App 0.7.14
 
 - Help starts with "What's new": what changed in this version and the one before it.
+- `warmctl` knows only Warm-up's own two app names (the daily app and the one for Instruments). Another app whose name merely starts the same is no longer taken for Warm-up, so `doctor` reports it.
 
 ### App 0.7.13
 

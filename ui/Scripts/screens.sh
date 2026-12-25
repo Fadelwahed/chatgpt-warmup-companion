@@ -20,14 +20,19 @@ run() { # name, appearance
     osascript -e "tell application \"System Events\" to tell appearance preferences to set dark mode to $2"
     open "$APP"; sleep 6; open "$APP"; sleep 3
     ui 'set frontmost to true'
-    ui 'keystroke "?" using command down'; sleep 1
-    echo "SCREENS windows: $(ui 'get name of windows')"
-    ui 'click menu item 1 of menu 1 of menu bar item "Help" of menu bar 1'; sleep 2
+    if [ "$1" = light ]; then
+        ui 'keystroke "?" using command down'; sleep 2
+        echo "SCREENS after Command-?: $(ui 'get name of windows')"
+        shot shortcut
+        ui 'key code 53'; sleep 1
+        echo "SCREENS Help menu: $(ui 'get name of menu items of menu 1 of menu bar item "Help" of menu bar 1')"
+    fi
+    ui 'click menu item "Warm-up Help" of menu 1 of menu bar item "Help" of menu bar 1'; sleep 2
     echo "SCREENS windows after menu: $(ui 'get name of windows')"
     ui 'perform action "AXRaise" of (first window whose name is "Warm-up Help")'; sleep 1
     shot "$1"
     [ "$1" = light ] || return 0
-    echo "SCREENS reading order: $(ui 'get value of static texts of scroll area 1 of group 1 of (first window whose name is "Warm-up Help")')"
+    ui 'get value of static texts of scroll area 1 of group 1 of (first window whose name is "Warm-up Help")' | sed 's/^/SCREENS reading order: /'
     echo "SCREENS elements: $(ui 'get entire contents of (first window whose name is "Warm-up Help")')"
     ui 'set size of (first window whose name is "Warm-up Help") to {100, 100}'; sleep 1
     echo "SCREENS smallest: $(ui 'get size of (first window whose name is "Warm-up Help")')"

@@ -227,5 +227,33 @@ if [ $rc -eq 130 ] && unchanged signals && grep -q 'second signal' "$BASE/signal
     pass "stopped twice during the swap (exit $rc, old pair put back unchanged)"
 else fail "stopped twice during the swap (exit $rc)"; cat "$BASE/signals.log"; fi
 
+# 13. Two output folders side by side, and only the first one's run was cut off, by a forced stop in the middle
+# of the swap. A run for the second folder is not told anything about it; a run for the first folder, also
+# with a slash at the end, stops and names both the copy and the right folder. The stub stops the script
+# with a signal that it cannot catch, just as the new app would go in.
+KILLS="$BASE/kill-stubs"
+mkdir -p "$KILLS"
+cp "$SWAPFAIL/codesign" "$KILLS/codesign"
+cat > "$KILLS/mv" <<'STUB'
+#!/bin/sh
+case "$1" in */old/*) ;; */.Warm-up-stage.*/Warm-up.app) kill -KILL "$PPID"; exit 1 ;; esac
+exec /bin/mv "$@"
+STUB
+chmod 755 "$KILLS/mv"
+OUT=$(new_out pair)
+SECOND="$BASE/pair/second"
+mkdir -p "$SECOND"
+PATH="$KILLS:$STUBS:$PATH" sh "$SCRIPT" "$OUT" > "$BASE/pair-cut.log" 2>&1
+KEPT=$(ls -d "$BASE"/pair/.Warm-up-stage.*/old/Warm-up.app 2>/dev/null)
+PATH="$FAILSIGN:$STUBS:$PATH" sh "$SCRIPT" "$SECOND" > "$BASE/pair-second.log" 2>&1
+second=$?
+PATH="$STUBS:$PATH" sh "$SCRIPT" "$OUT/" > "$BASE/pair-first.log" 2>&1
+first=$?
+if [ -n "$KEPT" ] && [ $first -eq 9 ] && grep -qF "$KEPT" "$BASE/pair-first.log" \
+    && grep -qF "Move it back to $OUT" "$BASE/pair-first.log" && [ $second -ne 9 ] \
+    && grep -q 'forced failure' "$BASE/pair-second.log" && ! grep -q 'cut off' "$BASE/pair-second.log"; then
+    pass "a cut-off run beside another output folder (exit $first for its own folder only)"
+else fail "a cut-off run beside another output folder (exit $first and $second)"; cat "$BASE"/pair-*.log; fi
+
 echo "$FAILS failed"
 [ "$FAILS" -eq 0 ]

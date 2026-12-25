@@ -70,10 +70,25 @@ else
     fi
 fi
 
+# The output folder under its one real name, so "out", "out/" and a link to it are the same folder.
+real_out() {
+    if [ -d "$OUT" ]; then (cd "$OUT" && pwd -P)
+    elif [ -d "$(dirname "$OUT")" ]; then printf '%s/%s\n' "$(cd "$(dirname "$OUT")" && pwd -P)" "$(basename "$OUT")"
+    else printf '%s\n' "$OUT"; fi
+}
+OUT_REAL=$(real_out)
+
 # A run cut off by a power loss or a forced quit cannot clean up: the old app then waits in its staging
 # folder. Say so before anything else is built.
+# Each staging folder says in "for" which output folder it belongs to; one of another folder is not ours.
 for left in "$(dirname "$OUT")"/.Warm-up-stage.*/old/*; do
     if [ -e "$left" ]; then
+        owner="$(dirname "$(dirname "$left")")/for"
+        if [ ! -f "$owner" ]; then
+            echo "An earlier run was cut off and kept an old copy here: $left. It does not say which folder it came from. Move it back to the folder where it is missing, or delete that staging folder, then run this again. Nothing was built or changed." >&2
+            exit 9
+        fi
+        [ "$(cat "$owner")" = "$OUT_REAL" ] || continue
         echo "An earlier run was cut off and kept the old copy here: $left. Move it back to $OUT if it is missing there, or delete that staging folder, then run this again. Nothing was built or changed." >&2
         exit 9
     fi
@@ -94,7 +109,9 @@ if [ ! -d "$CORE_BUNDLE" ]; then
 fi
 
 mkdir -p "$OUT"
+OUT_REAL=$(real_out)
 STAGE=$(mktemp -d "$(dirname "$OUT")/.Warm-up-stage.XXXXXX")
+printf '%s\n' "$OUT_REAL" > "$STAGE/for"
 OLD="$STAGE/old"
 SWAPPED=0 NEW_APP_IN=0 NEW_DSYM_IN=0
 # On any exit before the swap finished: only what this run moved into OUT is removed, then whatever

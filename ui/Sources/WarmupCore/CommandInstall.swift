@@ -79,6 +79,15 @@ public enum CommandInstall {
         return .install(link: link, createFolder: !exists, pathLine: Self.pathLine)
     }
 
+    /// Our link as it is on disk now, nil when there is none. Settings asks this for its Remove button, so the
+    /// button does not depend on what was pressed before.
+    public static func installedLink(
+        helper: String, home: String, folders: [String] = Self.systemFolders
+    ) -> String? {
+        guard case let .installed(link) = Self.plan(helper: helper, home: home, folders: folders) else { return nil }
+        return link
+    }
+
     public enum Outcome: Sendable, Equatable {
         case installed(link: String, pathLine: String?)
         case alreadyInstalled(link: String)

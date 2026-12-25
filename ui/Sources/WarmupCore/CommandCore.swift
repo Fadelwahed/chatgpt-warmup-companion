@@ -130,10 +130,11 @@ public struct CommandSettings: Sendable, Equatable {
     }
 }
 
-/// Hides private words in everything a command prints, when `--redact` is given or the app's "Hide
-/// account names" switch is on: account names and IDs become "Account N"; a path shows only the folders
-/// every Mac has and Warm-up's own; email addresses go. Paths are hidden field by field (`path`), before
-/// the text is put together; `apply` then goes over the whole output.
+/// Hides private words in what a command prints, when `--redact` is given or the app's "Hide account names"
+/// switch is on. The outputs are built from the app's own words, checked values ("Account 1", "live", a
+/// version) and paths. Only paths and the certificate's name can be private, so those fields are hidden
+/// (`path`) before the text is put together, and no other value changes: a nickname that happens to be
+/// "live" never rewrites a status. `apply` is a last net under both.
 public struct Redactor: Sendable, Equatable {
     let active: Bool
     let home: String
@@ -169,34 +170,69 @@ public struct Redactor: Sendable, Equatable {
 
     static let hiddenFolder = "(folder hidden)"
     static let hiddenEmail = "(email hidden)"
-    /// Folders whose names say nothing about the person.
-    static let commonFolders = [
-        "/usr/bin", "/bin", "/usr/sbin", "/sbin", "/usr/local", "/opt/homebrew", "/opt/local", "/System", "/Library",
-    ]
-    /// The same, under the home folder.
-    static let commonHomeFolders = [
-        "/Library/Application Support/\(AppSettings.suiteName)", "/Library/Preferences/\(AppSettings.suiteName).plist",
-        "/.local/bin",
-    ]
+    static let hiddenAccount = "(account hidden)"
 
-    /// One path as it may be shown: the home folder reads `$HOME`, and a folder that is not a common one is
-    /// hidden whole.
-    public func path(_ path: String) -> String {
-        guard self.active else { return path }
-        func inside(_ folder: String) -> Bool { path == folder || path.hasPrefix(folder + "/") }
-        if path.split(separator: "/").contains("..") { return Self.hiddenFolder }
-        if !self.home.isEmpty, self.home != "/", inside(self.home) {
-            let common = Self.commonHomeFolders.contains { inside(self.home + $0) }
-            return common ? "$HOME" + path.dropFirst(self.home.count) : "$HOME/…"
-        }
-        return Self.commonFolders.contains(where: inside) ? path : Self.hiddenFolder
+    /// The only folders shown by name. Anything else inside them is hidden: "/usr/local/Client/bin" says as
+    /// much about a person as "Client" in the home folder does.
+    static let knownFolders: Set<String> = [
+        "/usr/bin", "/bin", "/usr/sbin", "/sbin", "/usr/local/bin", "/usr/local/sbin", "/opt/homebrew/bin",
+        "/opt/homebrew/sbin", "/opt/local/bin", "/opt/local/sbin",
+    ]
+    /// Shown as "/usr/local/…" for an unknown folder inside; the longest one first.
+    static let knownRoots = ["/opt/homebrew", "/usr/local", "/opt/local", "/Library", "/System", "/usr", "/opt"]
+    /// The programs a command names inside a known folder.
+    static let knownTools: Set<String> = ["node", "codex", "claude"]
+    /// Homebrew's own folder for Node: "/opt/homebrew/opt/node@22/bin", "…/Cellar/node@22/22.21.1/bin".
+    static let nodeFolder = try! NSRegularExpression(
+        pattern: #"^/(?:opt/homebrew|usr/local)/(?:opt|Cellar)/node(?:@[0-9]+)?(?:/[0-9]+(?:[._][0-9]+)*)?/bin$"#)
+
+    /// The same, under the home folder: Warm-up's own files and the usual folder for commands.
+    static let knownHomePaths: Set<String> = {
+        let folder = "/Library/Application Support/\(AppSettings.suiteName)"
+        return Set(
+            [folder, "/Library/Preferences/\(AppSettings.suiteName).plist", "/.local/bin"]
+                + CommandLocations.appFiles.map { folder + "/" + $0.name }
+                + Self.knownTools.map { "/.local/bin/" + $0 })
+    }()
+
+    static func isKnownFolder(_ path: String) -> Bool {
+        Self.knownFolders.contains(path)
+            || Self.nodeFolder.firstMatch(in: path, range: NSRange(path.startIndex..., in: path)) != nil
     }
 
-    static let email = try! NSRegularExpression(pattern: #"[\p{L}\p{N}._%+'-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+"#)
-    static let userFolder = try! NSRegularExpression(pattern: #"/(?:Users|Volumes)/[^/\s"',;:)]+"#)
+    /// One path as it may be shown: whole only when every part of it is known, else its known start and "…".
+    public func path(_ path: String) -> String {
+        guard self.active else { return path }
+        if path.split(separator: "/").contains("..") { return Self.hiddenFolder }
+        if !self.home.isEmpty, self.home != "/", path == self.home || path.hasPrefix(self.home + "/") {
+            let rest = String(path.dropFirst(self.home.count))
+            return Self.knownHomePaths.contains(rest) ? "$HOME" + rest : "$HOME/…"
+        }
+        let parts = path as NSString
+        if Self.isKnownFolder(path) { return path }
+        if Self.knownTools.contains(parts.lastPathComponent), Self.isKnownFolder(parts.deletingLastPathComponent) {
+            return path
+        }
+        return Self.knownRoots.first { path.hasPrefix($0 + "/") }.map { $0 + "/…" } ?? Self.hiddenFolder
+    }
 
-    /// Names, then what `path` did not see: an email address or a user or disk folder in any other text.
-    /// Names replace whole words only, so a short nickname ("A", "ok") never changes part of another word.
+    /// Shapes that are private wherever they appear, and that none of the app's own words has.
+    static let privateShapes: [(pattern: NSRegularExpression, shown: String)] = [
+        (try! NSRegularExpression(pattern: #"[\p{L}\p{N}._%+'-]+@(?:[\p{L}\p{N}-]+\.)+\p{L}{2,}"#), Self.hiddenEmail),
+        (try! NSRegularExpression(pattern: #"/(?:Users|Volumes)/[^\s"',;:)]+"#), Self.hiddenFolder),
+        (try! NSRegularExpression(pattern: #"(?<![\p{L}\p{N}_])enr_[A-Za-z0-9_-]+"#), Self.hiddenAccount),
+    ]
+
+    static func hideShapes(_ text: String) -> String {
+        Self.privateShapes.reduce(text) { result, shape in
+            shape.pattern.stringByReplacingMatches(
+                in: result, range: NSRange(result.startIndex..., in: result),
+                withTemplate: NSRegularExpression.escapedTemplate(for: shape.shown))
+        }
+    }
+
+    /// For a message in free text, never for a reply: names, then the private shapes. Names replace whole
+    /// words only, so a short nickname ("A", "ok") never changes part of another word.
     public func apply(_ text: String) -> String {
         guard self.active else { return text }
         let named = self.replacements.reduce(text) { result, pair in
@@ -207,39 +243,14 @@ public struct Redactor: Sendable, Equatable {
                 in: result, range: NSRange(result.startIndex..., in: result),
                 withTemplate: NSRegularExpression.escapedTemplate(for: pair.1))
         }
-        return [(Self.email, Self.hiddenEmail), (Self.userFolder, Self.hiddenFolder)].reduce(named) { result, pair in
-            pair.0.stringByReplacingMatches(
-                in: result, range: NSRange(result.startIndex..., in: result),
-                withTemplate: NSRegularExpression.escapedTemplate(for: pair.1))
-        }
+        return Self.hideShapes(named)
     }
 
-    /// In JSON only string values change, never keys, so the shape stays parseable.
-    static let jsonString = try! NSRegularExpression(pattern: #""(?:[^"\\]|\\.)*"(\s*:)?"#)
-
-    public func applyJSON(_ text: String) -> String {
-        guard self.active else { return text }
-        var result = ""
-        var cursor = text.startIndex
-        for match in Self.jsonString.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
-            guard let whole = Range(match.range, in: text) else { continue }
-            result += text[cursor..<whole.lowerBound]
-            if match.range(at: 1).location != NSNotFound {
-                result += text[whole]
-            } else {
-                // Read as text first, so a name with a quotation mark in it is found too.
-                let value = try? JSONDecoder().decode(String.self, from: Data(text[whole].utf8))
-                result += value.map { CommandJSON.encode(self.apply($0), pretty: false) } ?? "\"\""
-            }
-            cursor = whole.upperBound
-        }
-        return result + text[cursor...]
-    }
-
-    public func apply(_ output: CommandOutput, json: Bool = false) -> CommandOutput {
-        CommandOutput(
-            stdout: json ? self.applyJSON(output.stdout) : self.apply(output.stdout),
-            stderr: output.stderr.map(self.apply), code: output.code)
+    /// The last net. A reply loses only the private shapes; the message beside it loses names too.
+    public func apply(_ output: CommandOutput) -> CommandOutput {
+        guard self.active else { return output }
+        return CommandOutput(
+            stdout: Self.hideShapes(output.stdout), stderr: output.stderr.map(self.apply), code: output.code)
     }
 }
 
@@ -389,11 +400,11 @@ public enum StatusCommand {
             let readAt = Date(timeIntervalSince1970: Double(saved.readAt) / 1000)
             let output = Self.print(
                 saved.snapshot, source: .snapshot, readAt: readAt, context: context, options: options)
-            return context.redactor(options).apply(output, json: options.json)
+            return context.redactor(options).apply(output)
         }
         let snapshot = await reader?.read()
         let output = Self.print(snapshot, source: .live, readAt: context.now, context: context, options: options)
-        return context.redactor(options, live: snapshot?.status).apply(output, json: options.json)
+        return context.redactor(options, live: snapshot?.status).apply(output)
     }
 
     /// One renderer (`StatusCLI.render`), rendered as of `readAt`, under the age line.
@@ -434,7 +445,12 @@ public struct FoundTool: Codable, Sendable, Equatable {
     public let path: String?
 
     public static func find(_ name: String, in search: [String]) -> FoundTool {
-        let path = search.map { $0 + "/" + name }.first { FileManager.default.isExecutableFile(atPath: $0) }
+        let path = search.map { $0 + "/" + name }.first { path in
+            var isFolder: ObjCBool = false
+            // An executable folder is not a program.
+            return FileManager.default.fileExists(atPath: path, isDirectory: &isFolder) && !isFolder.boolValue
+                && FileManager.default.isExecutableFile(atPath: path)
+        }
         return FoundTool(name: name, path: path)
     }
 }
@@ -472,8 +488,7 @@ public enum VersionCommand {
                 engineBuild: binding?.engineBuild, tools: tools)
             return context.redactor(options).apply(
                 CommandOutput(
-                    stdout: CommandJSON.encode(reply, pretty: options.pretty) + "\n", code: CommandOutput.success),
-                json: true)
+                    stdout: CommandJSON.encode(reply, pretty: options.pretty) + "\n", code: CommandOutput.success))
         }
         var lines = ["\(CommandName.binary) \(Self.version)"]
         if let version = context.app.version {
@@ -548,8 +563,7 @@ public enum ReadsCommand {
             let reply = JSONReply(schemaVersion: CommandJSON.schemaVersion, locations: rows, programs: Self.programs)
             return redactor.apply(
                 CommandOutput(
-                    stdout: CommandJSON.encode(reply, pretty: options.pretty) + "\n", code: CommandOutput.success),
-                json: true)
+                    stdout: CommandJSON.encode(reply, pretty: options.pretty) + "\n", code: CommandOutput.success))
         }
         var lines = ["Warm-up reads and keeps:"]
         lines += rows.map { "  \($0.path): \($0.what)" }
@@ -565,9 +579,20 @@ public enum ReadsCommand {
 public enum DoctorCommand {
     public struct Check: Codable, Sendable, Equatable {
         public let name: String
+        /// True when nothing is wrong. A check that applies but could not be made is never ok.
         public let ok: Bool
         public let text: String
         public let fix: String?
+        /// True when nothing was checked, so the text says why; absent otherwise.
+        public let notChecked: Bool?
+
+        init(name: String, ok: Bool, text: String, fix: String?, notChecked: Bool? = nil) {
+            self.name = name
+            self.ok = ok
+            self.text = text
+            self.fix = fix
+            self.notChecked = notChecked
+        }
     }
 
     public struct Wakes: Codable, Sendable, Equatable {
@@ -604,12 +629,13 @@ public enum DoctorCommand {
 
     public static func run(_ context: CommandContext, probes: Probes, options: OutputOptions) -> CommandOutput {
         let wakes = Self.wakes(context, pmset: probes.pmset)
-        let shown = context.redactor(options).path
+        let redactor = context.redactor(options)
+        let shown = redactor.path
         var checks =
             Self.engineChecks(context) + Self.toolChecks(context, shown: shown)
             + Self.folderChecks(context, shown: shown)
         checks.append(Self.wakeCheck(wakes, context: context))
-        checks.append(Self.signatureCheck(context, signer: probes.signer))
+        checks.append(Self.signatureCheck(context, signer: probes.signer, hidden: redactor.active))
         checks.append(Self.stringsCheck(CatalogText.catalogCheck()))
         let ok = checks.allSatisfy(\.ok)
         let code = ok ? CommandOutput.success : CommandOutput.failure
@@ -620,13 +646,23 @@ public enum DoctorCommand {
         } else {
             var lines: [String] = []
             for check in checks {
-                lines.append("\(check.ok ? "✓" : "!") \(check.name): \(check.text)")
+                lines.append("\(Self.mark(check)) \(check.name): \(check.text)")
                 if let fix = check.fix, !check.ok { lines.append("    Fix: \(fix)") }
             }
-            lines.append(ok ? "No problems found." : "Problems found: \(checks.filter { !$0.ok }.count).")
+            lines.append(Self.summary(checks))
             output = CommandOutput(stdout: lines.joined(separator: "\n") + "\n", code: code)
         }
-        return context.redactor(options).apply(output, json: options.json)
+        return redactor.apply(output)
+    }
+
+    static func mark(_ check: Check) -> String { check.notChecked == true ? "?" : check.ok ? "✓" : "!" }
+
+    /// Never "no problems" alone when something was not checked.
+    static func summary(_ checks: [Check]) -> String {
+        let problems = checks.filter { !$0.ok && $0.notChecked != true }.count
+        let open = checks.filter { $0.notChecked == true }.map(\.name)
+        let found = problems == 0 ? "No problems found" : "Problems found: \(problems)"
+        return found + (open.isEmpty ? "." : ". Not checked: \(open.joined(separator: ", ")).")
     }
 
     static let reconnectFix = "Open Warm-up › Settings › Advanced and reconnect the engine."
@@ -761,26 +797,33 @@ public enum DoctorCommand {
         let booked = wakes.lastBookedDay.map { "booked through \(Self.dayText($0))" } ?? "none booked"
         guard let saved = Self.wakeStatus(context) else {
             return Check(
-                name: "wakes", ok: true, text: booked + "; no saved status to check the warm-ups against", fix: nil)
+                name: "wakes", ok: false,
+                text: booked + "; not checked: no saved status to check the warm-ups against", fix: Self.refreshFix,
+                notChecked: true)
+        }
+        let readAt = Date(timeIntervalSince1970: Double(saved.readAt) / 1000)
+        let old = context.now.timeIntervalSince(readAt) > 86_400
+        let age =
+            old ? "; saved status " + StatusCommand.ageLine(readAt: readAt, now: context.now, zone: context.zone) : ""
+        guard wakes.unbooked.isEmpty else {
+            let missing = wakes.unbooked.map { Self.momentText($0, zone: context.zone) }.joined(separator: ", ")
+            return Check(
+                name: "wakes", ok: false, text: booked + "; no wake booked before \(missing)" + age, fix: Self.wakeFix)
         }
         let upcoming = Self.slots(saved, context: context).contains { slot in
             Self.instant(date: slot.date, time: slot.admission, zone: context.zone).map { $0 > context.now } ?? false
         }
-        guard upcoming else {
-            return Check(
-                name: "wakes", ok: true,
-                text: booked + "; the saved status has no coming warm-up to check. Open Warm-up to refresh it",
-                fix: nil)
+        if upcoming { return Check(name: "wakes", ok: true, text: booked + age, fix: nil) }
+        // A recent status that says scheduling is paused is an answer: no warm-up needs a wake.
+        if !old, !saved.status.scheduleEnabled {
+            return Check(name: "wakes", ok: true, text: booked + "; none needed, scheduling is paused", fix: nil)
         }
-        guard !wakes.unbooked.isEmpty else {
-            let readAt = Date(timeIntervalSince1970: Double(saved.readAt) / 1000)
-            let old = context.now.timeIntervalSince(readAt) > 86_400
-            let age = StatusCommand.ageLine(readAt: readAt, now: context.now, zone: context.zone)
-            return Check(name: "wakes", ok: true, text: old ? "\(booked); saved status \(age)" : booked, fix: nil)
-        }
-        let missing = wakes.unbooked.map { Self.momentText($0, zone: context.zone) }.joined(separator: ", ")
-        return Check(name: "wakes", ok: false, text: booked + "; no wake booked before \(missing)", fix: Self.wakeFix)
+        return Check(
+            name: "wakes", ok: false, text: booked + "; not checked: the saved status has no coming warm-up" + age,
+            fix: Self.refreshFix, notChecked: true)
     }
+
+    static let refreshFix = "Open Warm-up so it reads the status again, then run this once more."
 
     /// The String Catalog check string (D80): its English value proves the catalog was found.
     static func stringsCheck(_ value: String) -> Check {
@@ -792,10 +835,11 @@ public enum DoctorCommand {
         return Check(name: "strings", ok: true, text: value, fix: nil)
     }
 
-    static func signatureCheck(_ context: CommandContext, signer: String?) -> Check {
+    static func signatureCheck(_ context: CommandContext, signer: String?, hidden: Bool = false) -> Check {
         guard context.app.bundlePath != nil else {
             return Check(
-                name: "signature", ok: true, text: "not checked: this copy is not inside Warm-up.app", fix: nil)
+                name: "signature", ok: true, text: "not checked: this copy is not inside Warm-up.app", fix: nil,
+                notChecked: true)
         }
         guard let signer else {
             return Check(
@@ -803,8 +847,9 @@ public enum DoctorCommand {
                 fix: "Install a build made by Scripts/package_app.sh.")
         }
         guard signer == Self.expectedSigner else {
+            let name = hidden ? "another certificate" : signer
             return Check(
-                name: "signature", ok: false, text: "signed by \(signer), not \(Self.expectedSigner)",
+                name: "signature", ok: false, text: "signed by \(name), not \(Self.expectedSigner)",
                 fix: "Install a build made by Scripts/package_app.sh.")
         }
         return Check(name: "signature", ok: true, text: "signed by \(signer)", fix: nil)

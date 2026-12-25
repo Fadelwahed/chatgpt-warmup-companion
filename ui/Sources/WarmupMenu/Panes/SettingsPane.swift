@@ -197,6 +197,11 @@ private struct CommandLineToolView: View {
                         .accessibilityHint("Removes the link only if it still points to this app.")
                 }
             }
+            // What is on disk decides, also after a restart or a change made elsewhere.
+            .onAppear { self.refresh() }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                self.refresh()
+            }
             if let message = self.message {
                 Text(message).font(.callout).textSelection(.enabled)
             }
@@ -205,11 +210,11 @@ private struct CommandLineToolView: View {
 
     private func apply(_ outcome: CommandInstall.Outcome) {
         self.message = outcome.message
-        switch outcome {
-        case let .installed(link, _), let .alreadyInstalled(link): self.installedLink = link
-        case .removed: self.installedLink = nil
-        case .refused: break
-        }
+        self.refresh()
+    }
+
+    private func refresh() {
+        self.installedLink = CommandInstall.installedLink(helper: self.helper, home: NSHomeDirectory())
     }
 }
 

@@ -57,7 +57,8 @@ unchanged() {
 OUT=$(new_out missing)
 WARMUP_SIGN_IDENTITY="No Such Identity" PATH="$STUBS:$PATH" sh "$SCRIPT" "$OUT" > "$BASE/missing.log" 2>&1
 rc=$?
-if [ $rc -ne 0 ] && unchanged missing && grep -q 'Nothing was built or changed' "$BASE/missing.log"; then
+if [ $rc -ne 0 ] && unchanged missing && grep -q 'Nothing was built or changed' "$BASE/missing.log" \
+    && grep -q 'Code Signing to "Always Trust"' "$BASE/missing.log"; then
     pass "missing identity (exit $rc, dummy unchanged)"
 else fail "missing identity (exit $rc)"; cat "$BASE/missing.log"; fi
 
@@ -141,6 +142,118 @@ if [ $rc -eq 0 ] && grep -q 'must not be installed' "$BASE/adhoc-empty.log" \
     && [ ! -s "$WARMUP_TEST_LOG" ] && [ -z "$(ls -A "$BASE/adhoc-empty" | grep -v '^out$')" ]; then
     pass "--adhoc into an empty folder (exit 0, ad-hoc signed, dSYM UUID matches, no keychain call)"
 else fail "--adhoc into an empty folder (exit $rc)"; cat "$BASE/adhoc-empty.log" "$WARMUP_TEST_LOG"; fi
+
+# 8. The helper and the licences are inside the ad-hoc app from check 7, the helper is signed, and the
+# whole bundle passes a strict deep check.
+APP="$BASE/adhoc-empty/out/Warm-up.app"
+if [ -x "$APP/Contents/Helpers/warmctl" ] \
+    && codesign -dv "$APP/Contents/Helpers/warmctl" 2>&1 | grep -q '^Signature=adhoc' \
+    && codesign -dv "$APP/Contents/Helpers/warmctl" 2>&1 | grep -q '^Identifier=local.warmup.menu.warmctl$' \
+    && codesign --verify --strict --deep "$APP" 2>/dev/null \
+    && [ -f "$APP/Contents/Resources/swift-argument-parser.txt" ] && [ -f "$APP/Contents/Resources/Nameplate-MIT.txt" ] \
+    && [ -d "$APP/Contents/Resources/WarmupMenu_WarmupCore.bundle" ]; then
+    pass "helper inside the app and signed; licences and Core's resource bundle present"
+else fail "helper inside the app and signed"; codesign -dv "$APP/Contents/Helpers/warmctl" 2>&1; ls -R "$APP/Contents" | head -40; fi
+
+# 9. A --profiling build staged into a folder holding a daily Warm-up.app and its dSYM leaves both
+# byte for byte unchanged, and makes the profiling app beside them. Signing is redirected to ad hoc
+# as in check 4, so the keychain is not used.
+OUT=$(new_out profiling)
+PATH="$BASE/swapfail-codesign:$STUBS:$PATH" sh "$SCRIPT" --profiling "$OUT" > "$BASE/profiling.log" 2>&1
+rc=$?
+PROF="$OUT/Warm-up (Profiling).app"
+pair_same() {
+    for item in Warm-up.app Warm-up.app.dSYM; do
+        diff -r "$BASE/profiling/pristine/$item" "$OUT/$item" >/dev/null || return 1
+        [ "$(modes "$BASE/profiling/pristine/$item")" = "$(modes "$OUT/$item")" ] || return 1
+    done
+}
+if [ $rc -eq 0 ] && pair_same && [ -d "$PROF" ] && [ -d "$OUT/Warm-up (Profiling).app.dSYM" ] \
+    && codesign -d --entitlements - "$PROF" 2>/dev/null | grep -q 'get-task-allow' \
+    && [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$PROF/Contents/Info.plist")" = local.warmup.menu.profiling ] \
+    && grep -q 'Never install it as the daily app' "$BASE/profiling.log" \
+    && [ -z "$(ls -A "$BASE/profiling" | grep -v -e '^out$' -e '^pristine$')" ]; then
+    pass "--profiling beside a daily app (exit 0, daily pair unchanged, get-task-allow, own identifier)"
+else fail "--profiling beside a daily app (exit $rc)"; cat "$BASE/profiling.log"; fi
+
+# 10. Two certificates with the same name: stops before building; dummy unchanged.
+TWO="$BASE/two-identities"
+mkdir -p "$TWO"
+cat > "$TWO/security" <<'STUB'
+#!/bin/sh
+echo '  1) 0000000000000000000000000000000000000000 "Warm-up Dev"'
+echo '  2) 1111111111111111111111111111111111111111 "Warm-up Dev"'
+echo '     2 valid identities found'
+STUB
+chmod 755 "$TWO/security"
+OUT=$(new_out twins)
+PATH="$TWO:$PATH" sh "$SCRIPT" "$OUT" > "$BASE/twins.log" 2>&1
+rc=$?
+if [ $rc -eq 4 ] && unchanged twins && grep -q 'More than one' "$BASE/twins.log"; then
+    pass "two certificates with one name (exit $rc, dummy unchanged)"
+else fail "two certificates with one name (exit $rc)"; cat "$BASE/twins.log"; fi
+
+# 11. What a power loss in the middle of the swap leaves: the old app only in the staging folder. The next
+# run stops before building, names the place, and changes nothing.
+OUT=$(new_out cutoff)
+STAGED="$BASE/cutoff/.Warm-up-stage.abc123/old"
+mkdir -p "$STAGED"
+mv "$OUT/Warm-up.app" "$STAGED/Warm-up.app"
+PATH="$STUBS:$PATH" sh "$SCRIPT" "$OUT" > "$BASE/cutoff.log" 2>&1
+rc=$?
+if [ $rc -eq 9 ] && grep -qF "$STAGED/Warm-up.app" "$BASE/cutoff.log" && [ ! -e "$OUT/Warm-up.app" ] \
+    && diff -r "$BASE/cutoff/pristine/Warm-up.app" "$STAGED/Warm-up.app" >/dev/null; then
+    pass "a run after a cut-off swap (exit $rc, names the old copy, nothing changed)"
+else fail "a run after a cut-off swap (exit $rc)"; cat "$BASE/cutoff.log"; fi
+
+# 12. A stop signal in the middle of the swap, and a second one while the old pair is being put back: the
+# old pair still comes back unchanged. Signing is redirected to ad hoc as in check 4.
+SIGNALS="$BASE/signal-stubs"
+mkdir -p "$SIGNALS"
+cp "$SWAPFAIL/codesign" "$SIGNALS/codesign"
+cat > "$SIGNALS/mv" <<'STUB'
+#!/bin/sh
+case "$1" in
+    */.Warm-up-stage.*/old/*) echo "second signal" >&2; kill -TERM "$PPID" ;;
+    */.Warm-up-stage.*/Warm-up.app) echo "first signal" >&2; kill -TERM "$PPID" ;;
+esac
+exec /bin/mv "$@"
+STUB
+chmod 755 "$SIGNALS/mv"
+OUT=$(new_out signals)
+PATH="$SIGNALS:$STUBS:$PATH" sh "$SCRIPT" "$OUT" > "$BASE/signals.log" 2>&1
+rc=$?
+if [ $rc -eq 130 ] && unchanged signals && grep -q 'second signal' "$BASE/signals.log"; then
+    pass "stopped twice during the swap (exit $rc, old pair put back unchanged)"
+else fail "stopped twice during the swap (exit $rc)"; cat "$BASE/signals.log"; fi
+
+# 13. Two output folders side by side, and only the first one's run was cut off, by a forced stop in the middle
+# of the swap. A run for the second folder is not told anything about it; a run for the first folder, also
+# with a slash at the end, stops and names both the copy and the right folder. The stub stops the script
+# with a signal that it cannot catch, just as the new app would go in.
+KILLS="$BASE/kill-stubs"
+mkdir -p "$KILLS"
+cp "$SWAPFAIL/codesign" "$KILLS/codesign"
+cat > "$KILLS/mv" <<'STUB'
+#!/bin/sh
+case "$1" in */old/*) ;; */.Warm-up-stage.*/Warm-up.app) kill -KILL "$PPID"; exit 1 ;; esac
+exec /bin/mv "$@"
+STUB
+chmod 755 "$KILLS/mv"
+OUT=$(new_out pair)
+SECOND="$BASE/pair/second"
+mkdir -p "$SECOND"
+PATH="$KILLS:$STUBS:$PATH" sh "$SCRIPT" "$OUT" > "$BASE/pair-cut.log" 2>&1
+KEPT=$(ls -d "$BASE"/pair/.Warm-up-stage.*/old/Warm-up.app 2>/dev/null)
+PATH="$FAILSIGN:$STUBS:$PATH" sh "$SCRIPT" "$SECOND" > "$BASE/pair-second.log" 2>&1
+second=$?
+PATH="$STUBS:$PATH" sh "$SCRIPT" "$OUT/" > "$BASE/pair-first.log" 2>&1
+first=$?
+if [ -n "$KEPT" ] && [ $first -eq 9 ] && grep -qF "$KEPT" "$BASE/pair-first.log" \
+    && grep -qF "Move it back to $OUT" "$BASE/pair-first.log" && [ $second -ne 9 ] \
+    && grep -q 'forced failure' "$BASE/pair-second.log" && ! grep -q 'cut off' "$BASE/pair-second.log"; then
+    pass "a cut-off run beside another output folder (exit $first for its own folder only)"
+else fail "a cut-off run beside another output folder (exit $first and $second)"; cat "$BASE"/pair-*.log; fi
 
 echo "$FAILS failed"
 [ "$FAILS" -eq 0 ]

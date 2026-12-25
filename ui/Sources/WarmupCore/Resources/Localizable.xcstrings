@@ -1,0 +1,18 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "catalog.check" : {
+      "comment" : "Check string for the String Catalog lookup; its English value differs from the key.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The string catalog works."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

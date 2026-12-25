@@ -1,8 +1,8 @@
 # Warm-up CI (F0b E; jobs per D42). No secrets, no packaging, no perf gate (the perf gate runs on the
 # Mac only). Job layout follows the pattern of CodexBar's workflows (MIT); no code was copied.
 #
-# Toolchain: the Mac builds with Xcode 27.2 (pre-release) and CI with Xcode 26.6 until a GitHub-hosted
-# image offers Xcode 27 (D42). The macos-26 image (arm64) lists Xcode 26.0.1 to 26.6.
+# Toolchain: the build and the app tests use Xcode 27.3, as the Mac does (D42). Xcode 26.6's `swift test`
+# copies the String Catalog without compiling it, so its texts are not found. Format and engine stay on 26.6.
 # Fork runs wait for approval: a repository setting the owner turns on (Settings › Actions › General ›
 # "Require approval for all external contributors").
 name: CI
@@ -25,8 +25,10 @@ env:
 jobs:
   swift-build:
     name: swift build
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,8 +38,10 @@ jobs:
 
   core-tests:
     name: Core tests
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

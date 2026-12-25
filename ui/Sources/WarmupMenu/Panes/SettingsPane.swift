@@ -171,7 +171,50 @@ private struct AdvancedSection: View {
                 }
             }
             DisclosureGroup("How to wake the Mac for a warm-up", isExpanded: self.$wakeHelp) { WakeReadinessView() }
+            CommandLineToolView()
         }
+    }
+}
+
+/// "Install command line tool" (F0b C): links the app's `Contents/Helpers/warmctl` into a folder on the
+/// PATH without an administrator password. `CommandInstall` decides; it never overwrites anything.
+private struct CommandLineToolView: View {
+    @State private var message: String?
+    @State private var installedLink: String?
+
+    private var helper: String { CommandInstall.helperPath(appBundle: Bundle.main.bundlePath) }
+
+    var body: some View {
+        if FileManager.default.isExecutableFile(atPath: self.helper) {
+            HStack {
+                Button("Install command line tool") {
+                    self.apply(CommandInstall.install(helper: self.helper, home: NSHomeDirectory()))
+                }
+                .accessibilityHint(
+                    "Links the \(CommandName.binary) command into a folder on your PATH. It never replaces a file.")
+                if let link = self.installedLink {
+                    Button("Remove") { self.apply(CommandInstall.remove(link: link, helper: self.helper)) }
+                        .accessibilityHint("Removes the link only if it still points to this app.")
+                }
+            }
+            // What is on disk decides, also after a restart or a change made elsewhere.
+            .onAppear { self.refresh() }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                self.refresh()
+            }
+            if let message = self.message {
+                Text(message).font(.callout).textSelection(.enabled)
+            }
+        }
+    }
+
+    private func apply(_ outcome: CommandInstall.Outcome) {
+        self.message = outcome.message
+        self.refresh()
+    }
+
+    private func refresh() {
+        self.installedLink = CommandInstall.installedLink(helper: self.helper, home: NSHomeDirectory())
     }
 }
 

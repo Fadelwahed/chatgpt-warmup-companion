@@ -1,0 +1,1384 @@
+{
+ "engineVersion": "1.3.0-offline",
+ "history": {
+  "rows": [
+   {
+    "at": 1794412805000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_01",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-11T18:00",
+    "status": "success"
+   },
+   {
+    "at": 1794412805000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_02",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-11T18:00",
+    "status": "success"
+   },
+   {
+    "at": 1794412805000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_03",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-11T18:00",
+    "status": "success"
+   },
+   {
+    "at": 1794412805000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_04",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-11T18:00",
+    "status": "success"
+   },
+   {
+    "at": 1794394805000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_01",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-11T13:00",
+    "status": "success"
+   },
+   {
+    "at": 1794394805000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_02",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-11T13:00",
+    "status": "success"
+   },
+   {
+    "at": 1794394805000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_03",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-11T13:00",
+    "status": "success"
+   },
+   {
+    "at": 1794394805000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_04",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-11T13:00",
+    "status": "success"
+   },
+   {
+    "at": 1794376805000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_01",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-11T08:00",
+    "status": "success"
+   },
+   {
+    "at": 1794376805000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_02",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-11T08:00",
+    "status": "success"
+   },
+   {
+    "at": 1794376805000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_03",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-11T08:00",
+    "status": "success"
+   },
+   {
+    "at": 1794376805000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_04",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-11T08:00",
+    "status": "success"
+   },
+   {
+    "at": 1794326405000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_01",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-10T18:00",
+    "status": "success"
+   },
+   {
+    "at": 1794326405000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_02",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-10T18:00",
+    "status": "success"
+   },
+   {
+    "at": 1794326405000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_03",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-10T18:00",
+    "status": "success"
+   },
+   {
+    "at": 1794326405000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_04",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-10T18:00",
+    "status": "success"
+   },
+   {
+    "at": 1794308405000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_01",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-10T13:00",
+    "status": "success"
+   },
+   {
+    "at": 1794308405000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_02",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-10T13:00",
+    "status": "success"
+   },
+   {
+    "at": 1794308405000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_03",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-10T13:00",
+    "status": "success"
+   },
+   {
+    "at": 1794308405000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_04",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-10T13:00",
+    "status": "success"
+   },
+   {
+    "at": 1794290405000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_01",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-10T08:00",
+    "status": "success"
+   },
+   {
+    "at": 1794290405000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_02",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-10T08:00",
+    "status": "success"
+   },
+   {
+    "at": 1794290405000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_03",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-10T08:00",
+    "status": "success"
+   },
+   {
+    "at": 1794290405000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_04",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-10T08:00",
+    "status": "success"
+   },
+   {
+    "at": 1794240005000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_01",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-09T18:00",
+    "status": "success"
+   },
+   {
+    "at": 1794240005000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_02",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-09T18:00",
+    "status": "success"
+   },
+   {
+    "at": 1794240005000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_03",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-09T18:00",
+    "status": "success"
+   },
+   {
+    "at": 1794240005000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_04",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-09T18:00",
+    "status": "success"
+   },
+   {
+    "at": 1794222005000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_01",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-09T13:00",
+    "status": "success"
+   },
+   {
+    "at": 1794222005000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_02",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-09T13:00",
+    "status": "success"
+   },
+   {
+    "at": 1794222005000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_03",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-09T13:00",
+    "status": "success"
+   },
+   {
+    "at": 1794222005000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_04",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-09T13:00",
+    "status": "success"
+   },
+   {
+    "at": 1794204005000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_01",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-09T08:00",
+    "status": "success"
+   },
+   {
+    "at": 1794204005000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_02",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-09T08:00",
+    "status": "success"
+   },
+   {
+    "at": 1794204005000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_03",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-09T08:00",
+    "status": "success"
+   },
+   {
+    "at": 1794204005000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_04",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-09T08:00",
+    "status": "success"
+   },
+   {
+    "at": 1794153605000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_01",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-08T18:00",
+    "status": "success"
+   },
+   {
+    "at": 1794153605000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_02",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-08T18:00",
+    "status": "success"
+   },
+   {
+    "at": 1794153605000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_03",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-08T18:00",
+    "status": "success"
+   },
+   {
+    "at": 1794153605000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_04",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-08T18:00",
+    "status": "success"
+   },
+   {
+    "at": 1794135605000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_01",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-08T13:00",
+    "status": "success"
+   },
+   {
+    "at": 1794135605000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_02",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-08T13:00",
+    "status": "success"
+   },
+   {
+    "at": 1794135605000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_03",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-08T13:00",
+    "status": "success"
+   },
+   {
+    "at": 1794135605000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_04",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-08T13:00",
+    "status": "success"
+   },
+   {
+    "at": 1794117605000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_01",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-08T08:00",
+    "status": "success"
+   },
+   {
+    "at": 1794117605000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_02",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-08T08:00",
+    "status": "success"
+   },
+   {
+    "at": 1794117605000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_03",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-08T08:00",
+    "status": "success"
+   },
+   {
+    "at": 1794117605000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_04",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-08T08:00",
+    "status": "success"
+   },
+   {
+    "at": 1794067205000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_01",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-07T18:00",
+    "status": "success"
+   },
+   {
+    "at": 1794067205000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_02",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-07T18:00",
+    "status": "success"
+   },
+   {
+    "at": 1794067205000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_03",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-07T18:00",
+    "status": "success"
+   },
+   {
+    "at": 1794067205000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_04",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-07T18:00",
+    "status": "success"
+   },
+   {
+    "at": 1794049205000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_01",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-07T13:00",
+    "status": "success"
+   },
+   {
+    "at": 1794049205000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_02",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-07T13:00",
+    "status": "success"
+   },
+   {
+    "at": 1794049205000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_03",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-07T13:00",
+    "status": "success"
+   },
+   {
+    "at": 1794049205000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_04",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-07T13:00",
+    "status": "success"
+   },
+   {
+    "at": 1794031205000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_01",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-07T08:00",
+    "status": "success"
+   },
+   {
+    "at": 1794031205000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_02",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-07T08:00",
+    "status": "success"
+   },
+   {
+    "at": 1794031205000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_03",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-07T08:00",
+    "status": "success"
+   },
+   {
+    "at": 1794031205000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_04",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-07T08:00",
+    "status": "success"
+   },
+   {
+    "at": 1793980805000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_01",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-06T18:00",
+    "status": "success"
+   },
+   {
+    "at": 1793980805000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_02",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-06T18:00",
+    "status": "success"
+   },
+   {
+    "at": 1793980805000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_03",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-06T18:00",
+    "status": "success"
+   },
+   {
+    "at": 1793980805000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_04",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-06T18:00",
+    "status": "success"
+   },
+   {
+    "at": 1793962805000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_01",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-06T13:00",
+    "status": "success"
+   },
+   {
+    "at": 1793962805000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_02",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-06T13:00",
+    "status": "success"
+   },
+   {
+    "at": 1793962805000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_03",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-06T13:00",
+    "status": "success"
+   },
+   {
+    "at": 1793962805000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_04",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-06T13:00",
+    "status": "success"
+   },
+   {
+    "at": 1793944805000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_01",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-06T08:00",
+    "status": "success"
+   },
+   {
+    "at": 1793944805000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_02",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-06T08:00",
+    "status": "success"
+   },
+   {
+    "at": 1793944805000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_03",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-06T08:00",
+    "status": "success"
+   },
+   {
+    "at": 1793944805000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_04",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-06T08:00",
+    "status": "success"
+   },
+   {
+    "at": 1793894405000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_01",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-05T18:00",
+    "status": "success"
+   },
+   {
+    "at": 1793894405000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_02",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-05T18:00",
+    "status": "success"
+   },
+   {
+    "at": 1793894405000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_03",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-05T18:00",
+    "status": "success"
+   },
+   {
+    "at": 1793894405000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_04",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-05T18:00",
+    "status": "success"
+   },
+   {
+    "at": 1793876405000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_01",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-05T13:00",
+    "status": "success"
+   },
+   {
+    "at": 1793876405000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_02",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-05T13:00",
+    "status": "success"
+   },
+   {
+    "at": 1793876405000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_03",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-05T13:00",
+    "status": "success"
+   },
+   {
+    "at": 1793876405000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_04",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-05T13:00",
+    "status": "success"
+   },
+   {
+    "at": 1793858405000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_01",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-05T08:00",
+    "status": "success"
+   },
+   {
+    "at": 1793858405000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_02",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-05T08:00",
+    "status": "success"
+   },
+   {
+    "at": 1793858405000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_03",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-05T08:00",
+    "status": "success"
+   },
+   {
+    "at": 1793858405000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_04",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-05T08:00",
+    "status": "success"
+   },
+   {
+    "at": 1793808005000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_01",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-04T18:00",
+    "status": "success"
+   },
+   {
+    "at": 1793808005000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_02",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-04T18:00",
+    "status": "success"
+   },
+   {
+    "at": 1793808005000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_03",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-04T18:00",
+    "status": "success"
+   },
+   {
+    "at": 1793808005000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_04",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-04T18:00",
+    "status": "success"
+   },
+   {
+    "at": 1793790005000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_01",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-04T13:00",
+    "status": "success"
+   },
+   {
+    "at": 1793790005000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_02",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-04T13:00",
+    "status": "success"
+   },
+   {
+    "at": 1793790005000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_03",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-04T13:00",
+    "status": "success"
+   },
+   {
+    "at": 1793790005000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_04",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-04T13:00",
+    "status": "success"
+   },
+   {
+    "at": 1793772005000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_01",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-04T08:00",
+    "status": "success"
+   },
+   {
+    "at": 1793772005000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_02",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-04T08:00",
+    "status": "success"
+   },
+   {
+    "at": 1793772005000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_03",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-04T08:00",
+    "status": "success"
+   },
+   {
+    "at": 1793772005000,
+    "batchOutcome": "success",
+    "dispatched": true,
+    "enrollmentId": "enr_04",
+    "mode": "scheduled",
+    "reason": "marker_confirmed",
+    "slot": "2026-11-04T08:00",
+    "status": "success"
+   }
+  ],
+  "truncated": false
+ },
+ "installationId": "install_ui_fixture_01",
+ "observedAt": 1794456000000,
+ "projection": {
+  "accounts": [
+   "enr_01",
+   "enr_02"
+  ],
+  "days": [
+   {
+    "admissions": [
+     {
+      "admission": "08:00",
+      "at": 1794463200000,
+      "logicalTime": "08:00",
+      "next": true,
+      "slot": "2026-11-12T08:00",
+      "state": "upcoming"
+     },
+     {
+      "admission": "13:00",
+      "at": 1794481200000,
+      "logicalTime": "13:00",
+      "slot": "2026-11-12T13:00",
+      "state": "upcoming"
+     },
+     {
+      "admission": "18:00",
+      "at": 1794499200000,
+      "logicalTime": "18:00",
+      "slot": "2026-11-12T18:00",
+      "state": "upcoming"
+     }
+    ],
+    "attemptsPerAccount": 3,
+    "configuredAttempts": 6,
+    "date": "2026-11-12",
+    "exclusion": null,
+    "source": "recurring",
+    "weekday": 4
+   },
+   {
+    "admissions": [
+     {
+      "admission": "08:00",
+      "at": 1794549600000,
+      "logicalTime": "08:00",
+      "slot": "2026-11-13T08:00",
+      "state": "upcoming"
+     },
+     {
+      "admission": "13:00",
+      "at": 1794567600000,
+      "logicalTime": "13:00",
+      "slot": "2026-11-13T13:00",
+      "state": "upcoming"
+     },
+     {
+      "admission": "18:00",
+      "at": 1794585600000,
+      "logicalTime": "18:00",
+      "slot": "2026-11-13T18:00",
+      "state": "upcoming"
+     }
+    ],
+    "attemptsPerAccount": 3,
+    "configuredAttempts": 6,
+    "date": "2026-11-13",
+    "exclusion": null,
+    "source": "recurring",
+    "weekday": 5
+   },
+   {
+    "admissions": [
+     {
+      "admission": "08:00",
+      "at": 1794636000000,
+      "logicalTime": "08:00",
+      "slot": "2026-11-14T08:00",
+      "state": "upcoming"
+     },
+     {
+      "admission": "13:00",
+      "at": 1794654000000,
+      "logicalTime": "13:00",
+      "slot": "2026-11-14T13:00",
+      "state": "upcoming"
+     },
+     {
+      "admission": "18:00",
+      "at": 1794672000000,
+      "logicalTime": "18:00",
+      "slot": "2026-11-14T18:00",
+      "state": "upcoming"
+     }
+    ],
+    "attemptsPerAccount": 3,
+    "configuredAttempts": 6,
+    "date": "2026-11-14",
+    "exclusion": null,
+    "source": "recurring",
+    "weekday": 6
+   },
+   {
+    "admissions": [
+     {
+      "admission": "08:00",
+      "at": 1794722400000,
+      "logicalTime": "08:00",
+      "slot": "2026-11-15T08:00",
+      "state": "upcoming"
+     },
+     {
+      "admission": "13:00",
+      "at": 1794740400000,
+      "logicalTime": "13:00",
+      "slot": "2026-11-15T13:00",
+      "state": "upcoming"
+     },
+     {
+      "admission": "18:00",
+      "at": 1794758400000,
+      "logicalTime": "18:00",
+      "slot": "2026-11-15T18:00",
+      "state": "upcoming"
+     }
+    ],
+    "attemptsPerAccount": 3,
+    "configuredAttempts": 6,
+    "date": "2026-11-15",
+    "exclusion": null,
+    "source": "recurring",
+    "weekday": 7
+   },
+   {
+    "admissions": [
+     {
+      "admission": "08:00",
+      "at": 1794808800000,
+      "logicalTime": "08:00",
+      "slot": "2026-11-16T08:00",
+      "state": "upcoming"
+     },
+     {
+      "admission": "13:00",
+      "at": 1794826800000,
+      "logicalTime": "13:00",
+      "slot": "2026-11-16T13:00",
+      "state": "upcoming"
+     },
+     {
+      "admission": "18:00",
+      "at": 1794844800000,
+      "logicalTime": "18:00",
+      "slot": "2026-11-16T18:00",
+      "state": "upcoming"
+     }
+    ],
+    "attemptsPerAccount": 3,
+    "configuredAttempts": 6,
+    "date": "2026-11-16",
+    "exclusion": null,
+    "source": "recurring",
+    "weekday": 1
+   },
+   {
+    "admissions": [
+     {
+      "admission": "08:00",
+      "at": 1794895200000,
+      "logicalTime": "08:00",
+      "slot": "2026-11-17T08:00",
+      "state": "upcoming"
+     },
+     {
+      "admission": "13:00",
+      "at": 1794913200000,
+      "logicalTime": "13:00",
+      "slot": "2026-11-17T13:00",
+      "state": "upcoming"
+     },
+     {
+      "admission": "18:00",
+      "at": 1794931200000,
+      "logicalTime": "18:00",
+      "slot": "2026-11-17T18:00",
+      "state": "upcoming"
+     }
+    ],
+    "attemptsPerAccount": 3,
+    "configuredAttempts": 6,
+    "date": "2026-11-17",
+    "exclusion": null,
+    "source": "recurring",
+    "weekday": 2
+   },
+   {
+    "admissions": [
+     {
+      "admission": "08:00",
+      "at": 1794981600000,
+      "logicalTime": "08:00",
+      "slot": "2026-11-18T08:00",
+      "state": "upcoming"
+     },
+     {
+      "admission": "13:00",
+      "at": 1794999600000,
+      "logicalTime": "13:00",
+      "slot": "2026-11-18T13:00",
+      "state": "upcoming"
+     },
+     {
+      "admission": "18:00",
+      "at": 1795017600000,
+      "logicalTime": "18:00",
+      "slot": "2026-11-18T18:00",
+      "state": "upcoming"
+     }
+    ],
+    "attemptsPerAccount": 3,
+    "configuredAttempts": 6,
+    "date": "2026-11-18",
+    "exclusion": null,
+    "source": "recurring",
+    "weekday": 3
+   }
+  ],
+  "localDate": "2026-11-12",
+  "next": {
+   "admission": "08:00",
+   "at": 1794463200000,
+   "date": "2026-11-12",
+   "slot": "2026-11-12T08:00"
+  },
+  "scheduleEnabled": true,
+  "scheduleRevision": 1,
+  "timeZoneMode": "local",
+  "times": [
+   "08:00",
+   "13:00",
+   "18:00"
+  ],
+  "weekdays": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7
+  ],
+  "zone": "Asia/Gaza",
+  "zoneNotice": null
+ },
+ "readAt": 1794456000000,
+ "schemaVersion": 1,
+ "status": {
+  "accounts": [
+   {
+    "block": null,
+    "cooldownUntil": null,
+    "enrollmentId": "enr_01",
+    "usage": {
+     "observedAt": 1794456000000,
+     "primary": {
+      "resetsAt": 1794466800000,
+      "usedPercent": 10,
+      "windowMinutes": 300
+     },
+     "secondary": {
+      "resetsAt": 1794549600000,
+      "usedPercent": 5,
+      "windowMinutes": 10080
+     }
+    }
+   },
+   {
+    "block": null,
+    "cooldownUntil": null,
+    "enrollmentId": "enr_02",
+    "usage": {
+     "observedAt": 1794456000000,
+     "primary": {
+      "resetsAt": 1794470400000,
+      "usedPercent": 20,
+      "windowMinutes": 300
+     },
+     "secondary": {
+      "resetsAt": 1794636000000,
+      "usedPercent": 10,
+      "windowMinutes": 10080
+     }
+    }
+   },
+   {
+    "block": null,
+    "cooldownUntil": null,
+    "enrollmentId": "enr_03",
+    "usage": {
+     "observedAt": 1794456000000,
+     "primary": {
+      "resetsAt": 1794474000000,
+      "usedPercent": 30,
+      "windowMinutes": 300
+     },
+     "secondary": {
+      "resetsAt": 1794722400000,
+      "usedPercent": 15,
+      "windowMinutes": 10080
+     }
+    }
+   },
+   {
+    "block": null,
+    "cooldownUntil": null,
+    "enrollmentId": "enr_04",
+    "usage": {
+     "observedAt": 1794456000000,
+     "primary": {
+      "resetsAt": 1794477600000,
+      "usedPercent": 40,
+      "windowMinutes": 300
+     },
+     "secondary": {
+      "resetsAt": 1794808800000,
+      "usedPercent": 20,
+      "windowMinutes": 10080
+     }
+    }
+   }
+  ],
+  "activeBatch": null,
+  "blockedSlots": [],
+  "capability": {
+   "features": [
+    "expected_installation_id",
+    "expected_revision",
+    "expected_local_date",
+    "schedule_inspect",
+    "schedule_weekdays",
+    "slot_explanation",
+    "scoped_slot_overlap",
+    "work_lock_status",
+    "usage_windows",
+    "schedule_vacations",
+    "scheduled_accounts",
+    "schedule_undo",
+    "daily_caps",
+    "history_usage",
+    "outcome_admission"
+   ],
+   "version": 1
+  },
+  "caps": {},
+  "clockHold": null,
+  "compatibility": "ready",
+  "compatibilityBlockedSince": null,
+  "enabled": 4,
+  "engine": {
+   "nodePath": "/opt/homebrew/opt/node@22/bin/node",
+   "scriptPath": "<repo>/warmup.mjs"
+  },
+  "engineBuild": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+  "enrolled": 4,
+  "historyTruncated": false,
+  "job": "loaded",
+  "lastSlotOutcome": null,
+  "lastTick": null,
+  "lastTickZone": null,
+  "next": {
+   "admission": "08:00",
+   "at": 1794463200000,
+   "date": "2026-11-12",
+   "slot": "2026-11-12T08:00"
+  },
+  "pilots": 2,
+  "recent": [
+   {
+    "at": 1794456000000,
+    "enrollmentId": "enr_01",
+    "outcome": "success",
+    "reason": "marker_confirmed"
+   },
+   {
+    "at": 1794456000000,
+    "enrollmentId": "enr_02",
+    "outcome": "success",
+    "reason": "marker_confirmed"
+   }
+  ],
+  "recovery": "none",
+  "retryPending": null,
+  "schedule": {
+   "times": [
+    "08:00",
+    "13:00",
+    "18:00"
+   ],
+   "zone": "Asia/Gaza"
+  },
+  "scheduleEnabled": true,
+  "scheduleRevision": 1,
+  "scheduledAccounts": null,
+  "slotLedger": [],
+  "slotObservation": null,
+  "timeZoneMode": "local",
+  "undoAvailable": false,
+  "unresolved": [],
+  "unresolvedTruncated": false,
+  "usageTruncated": false,
+  "workLock": {
+   "since": null,
+   "state": "free"
+  },
+  "zoneChange": null
+ }
+}

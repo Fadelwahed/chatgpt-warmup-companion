@@ -1,0 +1,70 @@
+{
+  "locations" : [
+    {
+      "kept" : true,
+      "path" : "/Users/example/Library/Application Support/local.warmup.menu",
+      "what" : "Warm-up's private folder (folder 700, files 600)"
+    },
+    {
+      "kept" : true,
+      "path" : "/Users/example/Library/Application Support/local.warmup.menu/engine-binding.json",
+      "what" : "the engine connection"
+    },
+    {
+      "kept" : true,
+      "path" : "/Users/example/Library/Application Support/local.warmup.menu/status-snapshot.json",
+      "what" : "the last status the app read"
+    },
+    {
+      "kept" : true,
+      "path" : "/Users/example/Library/Application Support/local.warmup.menu/account-names.json",
+      "what" : "account nicknames"
+    },
+    {
+      "kept" : true,
+      "path" : "/Users/example/Library/Application Support/local.warmup.menu/reviewed-sends.json",
+      "what" : "sends marked reviewed"
+    },
+    {
+      "kept" : true,
+      "path" : "/Users/example/Library/Application Support/local.warmup.menu/usage-log.json",
+      "what" : "usage seen at send time (60 days)"
+    },
+    {
+      "kept" : true,
+      "path" : "/Users/example/Library/Application Support/local.warmup.menu/sleep-journal.json",
+      "what" : "when the Mac slept and woke (14 days)"
+    },
+    {
+      "kept" : true,
+      "path" : "/Users/example/Library/Application Support/local.warmup.menu/pending-alerts.json",
+      "what" : "notifications not yet shown"
+    },
+    {
+      "kept" : true,
+      "path" : "/Users/example/Library/Preferences/local.warmup.menu.plist",
+      "what" : "the app's settings (local.warmup.menu)"
+    },
+    {
+      "kept" : false,
+      "path" : "/opt/homebrew/opt/node@22/bin/node",
+      "what" : "Node, which runs the engine (read only)"
+    },
+    {
+      "kept" : false,
+      "path" : "<repo>",
+      "what" : "the engine's files (read only)"
+    }
+  ],
+  "programs" : [
+    {
+      "command" : "/usr/bin/pmset -g sched",
+      "what" : "booked wakes, read only (the app and doctor)"
+    },
+    {
+      "command" : "the engine: status, schedule inspect, history",
+      "what" : "read only (the app, and status when it reads live)"
+    }
+  ],
+  "schemaVersion" : 1
+}

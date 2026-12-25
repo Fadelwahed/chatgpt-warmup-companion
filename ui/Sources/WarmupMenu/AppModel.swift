@@ -130,10 +130,14 @@ final class AppModel: ObservableObject {
             self.recomputeLabels()
         }
     }
-    static let hideAccountNamesKey = "hideAccountNames"
+    static let hideAccountNamesKey = AppSettings.hideAccountNamesKey
     /// Possible sends without a result the operator marked as reviewed (F8); hidden unless `showReviewed`.
     @Published private(set) var reviewedSends: ReviewedSends
     private let reviewedStore: ReviewedSendsStore?
+    /// The status snapshot `warmctl status` prints (F0b C1); written only by `saveSnapshot`.
+    private let snapshotStore: StatusSnapshotStore?
+    /// The envelope of this round's ready status reply, for the snapshot's binding check.
+    private var lastStatusEnvelope: Envelope?
     @Published var showReviewed = false
     /// A nickname or reviewed mark that could not be saved; the old value stays.
     @Published private(set) var saveIssue: String?
@@ -195,6 +199,7 @@ final class AppModel: ObservableObject {
         self.accountNames = self.namesStore?.load() ?? AccountNames()
         self.reviewedStore = client == nil ? nil : store.map { ReviewedSendsStore(directory: $0.directory) }
         self.reviewedSends = self.reviewedStore?.load() ?? ReviewedSends()
+        self.snapshotStore = client == nil ? nil : store.map { StatusSnapshotStore(directory: $0.directory) }
         self.bindingIssue = client == nil ? issue : nil
         self.glance = client == nil ? GlanceBuilder.setupRequired(issue) : GlanceBuilder.notChecked()
         self.activeObserver = NotificationCenter.default.addObserver(
@@ -628,7 +633,13 @@ final class AppModel: ObservableObject {
         self.accountsAppeared = false
         let reads = ReadPlan.reads(previous: self.planBaseline, current: current, context: context)
         var complete = true
-        if reads.contains(.inspect) { complete = await self.loadProjection(client) && complete }
+        // The snapshot takes this round's projection, or the last good one when none was due (C1, D82).
+        var inspected: ScheduleProjection?
+        if reads.contains(.inspect) {
+            let read = await self.loadProjection(client)
+            complete = read && complete
+            if read { inspected = self.projection }
+        }
         if reads.contains(.list) { complete = await self.loadAccounts(client) && complete }
         self.dropStaleProposal()
         if reads.contains(.history) { complete = await self.loadWeek(client) && complete }
@@ -637,9 +648,27 @@ final class AppModel: ObservableObject {
             self.lastWake = Date()
         }
         if reads.contains(.slotDetail), let slot = self.selectedSlot { await self.loadExplanation(client, slot: slot) }
+        let offered = StatusSnapshotGate.projection(
+            readThisRound: inspected, attempted: reads.contains(.inspect), lastGood: self.projection,
+            lastGoodStale: self.projectionStale)
+        self.saveSnapshot(client, status: current, projection: offered)
         // A failed read is retried next time: without a baseline the plan reads everything.
         self.planBaseline = complete ? current : nil
         self.planDay = today
+    }
+
+    /// Saves this round for `warmctl status` when `StatusSnapshotGate` allows it: a ready status that
+    /// matches the binding and a projection (this round's, or the last good one when none was due, D82)
+    /// that is paired with it. History goes in only when the last history read succeeded. Any other round
+    /// leaves the old file untouched.
+    private func saveSnapshot(_ client: EngineClient, status: EngineStatus, projection: ScheduleProjection?) {
+        guard let store = self.snapshotStore, let envelope = self.lastStatusEnvelope, let readAt = self.lastGoodRead
+        else { return }
+        let history = self.weekStale ? nil : self.cachedHistory
+        let round = StatusSnapshotGate.Round(
+            binding: client.binding, envelope: envelope, status: status, projection: projection,
+            historyRows: history?.rows, historyTruncated: history?.truncated ?? false, readAt: readAt)
+        StatusSnapshotGate.save(round, to: store)
     }
 
     /// `schedule inspect`. Returns false when it failed (the last good projection stays, marked stale).
@@ -1145,6 +1174,7 @@ final class AppModel: ObservableObject {
     @discardableResult
     private func readStatus(_ client: EngineClient) async -> Bool {
         let result = await client.read(.status, as: EngineStatus.self)
+        self.lastStatusEnvelope = nil
         self.lastChecked = Date()  // once per refresh: every refresh reads status exactly once
         defer { self.scheduleBackgroundRefresh() }
         switch result {
@@ -1166,6 +1196,7 @@ final class AppModel: ObservableObject {
             }
             self.assign(\.status, status)
             self.lastGoodRead = Date()
+            self.lastStatusEnvelope = reply.envelope
             self.statusReads &+= 1
             self.assign(\.engineVersion, reply.envelope.engineVersion)
             self.assign(\.readIssue, nil)

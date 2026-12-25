@@ -2,71 +2,103 @@
 # Mac only). Job layout follows the pattern of CodexBar's workflows (MIT); no code was copied.
 #
 # Toolchain: the build and the app tests use Xcode 27.3, as the Mac does (D42). Xcode 26.6's `swift test`
-# copies the String Catalog without compiling it, so its texts are not found. Format and engine stay on 26.6.
+# copies the String Catalog without compiling it, so its texts are not found.
+# GitHub is often short of Macs, so one job does everything that needs one. Main requires the checks named
+# "swift build", "Core tests" and "Engine suite (Node 22)": a renamed job would block every merge.
 # Fork runs wait for approval: a repository setting the owner turns on (Settings › Actions › General ›
 # "Require approval for all external contributors").
 name: CI
 
 on:
   pull_request:
+    # Not "edited": a new title would wait for a Mac again.
+    types: [opened, synchronize, reopened]
   push:
     branches: [main]
 
 permissions:
   contents: read
 
+# A new push to a pull request replaces its older run. Every push to main keeps its own run.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'push' && github.run_id || github.ref }}
   cancel-in-progress: true
 
-env:
-  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
-
 jobs:
-  swift-build:
-    name: swift build
-    runs-on: xcode-27
-    timeout-minutes: 30
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: swift --version
-      - run: swift build --package-path ui
-
   core-tests:
     name: Core tests
     runs-on: xcode-27
     timeout-minutes: 30
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+    outputs:
+      build: ${{ steps.build.outcome }}
+      engine: ${{ steps.engine.outcome }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: swift test --package-path ui
-
-  swift-format:
-    name: swift-format lint
-    runs-on: macos-26
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: xcrun swift-format lint --configuration ui/.swift-format --recursive ui/Sources ui/Tests ui/Package.swift
-
-  engine-tests:
-    name: Engine suite (Node 22)
-    runs-on: macos-26
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: files
         with:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-      - run: node test/run.mjs
+      - name: Engine suite
+        id: engine
+        timeout-minutes: 8  # It takes about two. If it hangs, the build and the app tests still get their time.
+        run: node test/run.mjs
+      - name: Build, also the way the app is packaged
+        id: build
+        if: ${{ !cancelled() && steps.files.outcome == 'success' }}  # A failed engine suite must not hide what the app says.
+        run: |
+          swift --version
+          swift build --package-path ui
+          swift build --package-path ui -c release --product WarmupMenu
+          swift build --package-path ui -c release --product warmctl
+      - name: App tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: swift test --package-path ui
+
+  # Two required names without a Mac of their own. Each needs both: its step passed and the whole job did. So neither can
+  # stay green when the job failed later or was stopped.
+  swift-build:
+    name: swift build
+    needs: core-tests
+    if: always()
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      - env:
+          STEP: ${{ needs.core-tests.outputs.build }}
+          JOB: ${{ needs.core-tests.result }}
+        run: |
+          echo "Build step on the Mac: ${STEP:-no result was handed over}. The whole job \"Core tests\": $JOB."
+          [ "$STEP" = success ] && [ "$JOB" = success ]
+
+  engine-tests:
+    name: Engine suite (Node 22)
+    needs: core-tests
+    if: always()
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      - env:
+          STEP: ${{ needs.core-tests.outputs.engine }}
+          JOB: ${{ needs.core-tests.result }}
+        run: |
+          echo "Engine suite on the Mac: ${STEP:-no result was handed over}. The whole job \"Core tests\": $JOB."
+          [ "$STEP" = success ] && [ "$JOB" = success ]
+
+  swift-format:
+    name: swift-format lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python3 .github/ci/test_new_format_warnings.py
+      # A push can bring several commits: compare with main as it was before. A pull request: with its target branch.
+      - env:
+          OLD: ${{ github.event_name == 'push' && github.event.before || 'HEAD^1' }}
+        run: python3 .github/ci/new-format-warnings.py "$OLD"

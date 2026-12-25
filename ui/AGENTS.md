@@ -19,7 +19,7 @@ Swift package `WarmupMenu`. Targets: `WarmupCore` (logic, tested), `WarmupMenu` 
 - 4-space indent; `.swift-format` holds the settings. Lint only the files you changed; do not reformat untouched files.
 - Logic goes in `WarmupCore` with a test; `WarmupMenu` stays thin.
 - New SwiftUI models use `@Observable`. The existing `AppModel` is an `ObservableObject`: code that reads it uses `@EnvironmentObject` or `@ObservedObject`. macOS `Table` cells do not receive environment objects, so pass the model in as `@ObservedObject` (an earlier version crashed on the Accounts page).
-- Every new user-facing string passes the plain-wording tests (`Fixes051`, `FixesTests`) and goes into the String Catalog (`Sources/WarmupCore/Resources/Localizable.xcstrings`).
+- Every new user-facing string passes the plain-wording tests (`Fixes051`, `FixesTests`) and goes into the String Catalog (`Sources/WarmupCore/Resources/Localizable.xcstrings`). One decided exception: the command and Settings texts of 0.7.13 move there later, together with the older texts (D81).
 - Log with `os.Logger` (one subsystem, one category per area) and always through `Log.redact`; put a signpost around every engine read, child program and page build.
 - A control that changes something without a dialog sends the value the user clicked (a `Binding` setter's new value), never a flip of the last value read.
 - Standard components only (sidebar, toolbar, inspector, sheets); no glass on content; nothing important only on hover; every reading shows its age; anything computed says "estimate". UI tests cover only Core, so open every page of a new build before handing it over.

@@ -60,14 +60,7 @@ enum Run {
     /// which also follows the link the install button makes.
     static var app: AppInfo {
         guard let executable = Bundle.main.executableURL?.resolvingSymlinksInPath() else { return .outside }
-        let folder = executable.deletingLastPathComponent()
-        guard folder.path.hasSuffix("/Contents/Helpers"),
-            let bundle = Bundle(url: folder.deletingLastPathComponent().deletingLastPathComponent()),
-            let identifier = bundle.bundleIdentifier, identifier.hasPrefix(AppSettings.suiteName)
-        else { return .outside }
-        return AppInfo(
-            version: bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
-            build: bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String, bundlePath: bundle.bundlePath)
+        return AppInfo.around(executable: executable)
     }
 
     static func emit(_ output: CommandOutput) {

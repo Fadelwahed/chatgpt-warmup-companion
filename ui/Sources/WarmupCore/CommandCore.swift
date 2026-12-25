@@ -324,14 +324,33 @@ public struct AppInfo: Sendable, Equatable {
     public let version: String?
     public let build: String?
     public let bundlePath: String?
+    /// True when the command sits in an app folder whose Info.plist is missing, unreadable or not Warm-up's.
+    public let damaged: Bool
 
-    public init(version: String?, build: String?, bundlePath: String?) {
+    public init(version: String?, build: String?, bundlePath: String?, damaged: Bool = false) {
         self.version = version
         self.build = build
         self.bundlePath = bundlePath
+        self.damaged = damaged
     }
 
     public static let outside = AppInfo(version: nil, build: nil, bundlePath: nil)
+
+    /// The app around an executable given by its real path. The place alone decides whether there is one, so
+    /// an app that lost its Info.plist is damaged, never "outside".
+    public static func around(executable: URL) -> AppInfo {
+        let folder = executable.deletingLastPathComponent()
+        guard folder.path.hasSuffix("/Contents/Helpers") else { return .outside }
+        let contents = folder.deletingLastPathComponent()
+        let bundle = contents.deletingLastPathComponent().path
+        guard let data = FileManager.default.contents(atPath: contents.appendingPathComponent("Info.plist").path),
+            let info = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+            let identifier = info["CFBundleIdentifier"] as? String, identifier.hasPrefix(AppSettings.suiteName)
+        else { return AppInfo(version: nil, build: nil, bundlePath: bundle, damaged: true) }
+        return AppInfo(
+            version: info["CFBundleShortVersionString"] as? String, build: info["CFBundleVersion"] as? String,
+            bundlePath: bundle)
+    }
 }
 
 /// Shared JSON encoding: one object with `schemaVersion: 1`, sorted keys, compact unless `--pretty`.
@@ -494,7 +513,8 @@ public enum VersionCommand {
         if let version = context.app.version {
             lines.append("app: \(version)" + (context.app.build.map { " (build \($0))" } ?? ""))
         } else {
-            lines.append("app: not inside Warm-up.app")
+            lines.append(
+                context.app.bundlePath == nil ? "app: not inside Warm-up.app" : "app: version could not be read")
         }
         lines.append("engine: " + (engineVersion ?? StatusCLI.unknownText))
         if let build = binding?.engineBuild { lines.append("engine build: \(build)") }
@@ -699,6 +719,9 @@ public enum DoctorCommand {
         let folder = context.locations.appFolder.path
         var info = stat()
         guard lstat(folder, &info) == 0 else {
+            if let reason = Self.uncheckedReason(errno) {
+                return [Check(name: "private folder", ok: false, text: reason, fix: nil, notChecked: true)]
+            }
             return [Check(name: "private folder", ok: false, text: "missing: \(shown(folder))", fix: Self.reconnectFix)]
         }
         guard (info.st_mode & S_IFMT) == S_IFDIR, info.st_uid == getuid() else {
@@ -715,7 +738,13 @@ public enum DoctorCommand {
         for file in CommandLocations.appFiles {
             let path = folder + "/" + file.name
             var fileInfo = stat()
-            guard lstat(path, &fileInfo) == 0 else { continue }
+            guard lstat(path, &fileInfo) == 0 else {
+                // Not there is fine: the app makes each file when it needs it.
+                if let reason = Self.uncheckedReason(errno) {
+                    checks.append(Check(name: file.name, ok: false, text: reason, fix: nil, notChecked: true))
+                }
+                continue
+            }
             let fileMode = fileInfo.st_mode & 0o777
             if (fileInfo.st_mode & S_IFMT) != S_IFREG || fileInfo.st_uid != getuid() {
                 checks.append(Check(name: file.name, ok: false, text: "not a regular file of yours", fix: nil))
@@ -727,6 +756,11 @@ public enum DoctorCommand {
             }
         }
         return checks
+    }
+
+    /// Why a file could not be looked at; nil when it is simply not there.
+    static func uncheckedReason(_ code: Int32) -> String? {
+        code == ENOENT ? nil : "could not be checked: " + String(cString: strerror(code))
     }
 
     /// The saved status to judge wakes by: only one of the connected engine installation.
@@ -840,6 +874,11 @@ public enum DoctorCommand {
             return Check(
                 name: "signature", ok: true, text: "not checked: this copy is not inside Warm-up.app", fix: nil,
                 notChecked: true)
+        }
+        guard !context.app.damaged else {
+            return Check(
+                name: "signature", ok: false, text: "this app is damaged: its Info.plist is missing or not Warm-up's",
+                fix: "Install a build made by Scripts/package_app.sh.")
         }
         guard let signer else {
             return Check(

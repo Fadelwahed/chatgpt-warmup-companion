@@ -958,6 +958,77 @@ extension StatusCommandLinePairing {
         let fixed = DoctorCommand.folderChecks(context)
         #expect(fixed.allSatisfy { $0.ok })
     }
+
+    /// A file that is there but cannot be looked at is said, never skipped; one that is not there is fine.
+    /// (Root may look anywhere, so there is nothing to refuse for it.)
+    @Test(.enabled(if: getuid() != 0)) func aFileDoctorCannotLookAtIsNotPassedOver() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let folder = CommandLocations(home: home.path, isAccountHome: false).appFolder.path
+        try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        let context = F0b.context(saved: nil, home: home.path)
+        chmod(folder, 0o700)
+        #expect(DoctorCommand.folderChecks(context).map(\.name) == ["private folder"])
+        chmod(folder, 0o600)
+        let checks = DoctorCommand.folderChecks(context).dropFirst()
+        #expect(checks.map(\.name) == CommandLocations.appFiles.map(\.name))
+        #expect(checks.allSatisfy { !$0.ok && $0.notChecked == true && $0.text.hasPrefix("could not be checked: ") })
+        chmod(folder, 0o700)
+    }
+
+    @Test func aFolderDoctorCannotLookAtIsNotCalledMissing() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: home) }
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        let context = F0b.context(saved: nil, home: home.path)
+        #expect(DoctorCommand.folderChecks(context).first?.text.hasPrefix("missing: ") == true)
+        // A link to itself: the folder behind it cannot be reached.
+        try FileManager.default.createSymbolicLink(
+            atPath: home.path + "/Library", withDestinationPath: home.path + "/Library")
+        let checks = DoctorCommand.folderChecks(context)
+        #expect(checks.count == 1)
+        #expect(checks.first?.ok == false && checks.first?.notChecked == true)
+        #expect(checks.first?.text.hasPrefix("could not be checked: ") == true)
+    }
+
+    /// Inside an app folder the command is never "a copy outside": a damaged app fails the check.
+    @Test func aDamagedAppIsNotTakenForACopyOutside() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let contents = root.appendingPathComponent("Warm-up.app/Contents")
+        let helper = contents.appendingPathComponent("Helpers/warmctl")
+        try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+        let info = contents.appendingPathComponent("Info.plist")
+        func plist(_ identifier: String) throws -> Data {
+            try PropertyListSerialization.data(
+                fromPropertyList: [
+                    "CFBundleIdentifier": identifier, "CFBundleShortVersionString": "0.7.13", "CFBundleVersion": "30",
+                ], format: .xml, options: 0)
+        }
+        func signature(_ app: AppInfo) throws -> DoctorCommand.Check {
+            // Even with a good signer: what the app says about itself cannot be read.
+            DoctorCommand.signatureCheck(F0b.context(saved: nil, app: app), signer: DoctorCommand.expectedSigner)
+        }
+
+        try plist("local.warmup.menu").write(to: info)
+        let whole = AppInfo.around(executable: helper)
+        #expect(whole.version == "0.7.13" && whole.build == "30" && !whole.damaged)
+        #expect(whole.bundlePath?.hasSuffix("/Warm-up.app") == true)
+        #expect(try signature(whole).ok)
+        #expect(AppInfo.around(executable: root.appendingPathComponent("warmctl")) == .outside)
+        #expect(try signature(.outside).ok)
+
+        for damage in [nil, Data("not a list".utf8), Data(), try plist("com.example.other")] as [Data?] {
+            try? FileManager.default.removeItem(at: info)
+            try damage?.write(to: info)
+            let app = AppInfo.around(executable: helper)
+            #expect(app.damaged && app.bundlePath != nil && app.version == nil)
+            let check = try signature(app)
+            #expect(!check.ok && check.notChecked != true && check.fix != nil)
+            let context = F0b.context(saved: nil, app: app)
+            #expect(!VersionCommand.run(context, options: OutputOptions()).stdout.contains("not inside"))
+        }
+    }
 }
 
 // MARK: - A: locations and settings
